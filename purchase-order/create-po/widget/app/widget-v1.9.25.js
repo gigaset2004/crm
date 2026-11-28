@@ -1,4 +1,4 @@
-/* MinMaxDeals Procurement Widget v1.9.22 — CRM links, compact columns, visible copy/paste price buttons; Deluge unchanged. */
+/* MinMaxDeals Procurement Widget v1.9.25 — required Delivery Type for new PO creation. */
 'use strict';
 
 const STATE = {
@@ -39,6 +39,10 @@ const FETCH_FUNCTION_API_NAME = 'procurement_get_demand';
 const SUPPLIER_CODES_FUNCTION = 'procurement_get_supplier_codes';
 const ASSIGN_SUPPLIER_FUNCTION = 'procurement_assign_supplier';
 const $ = (id) => document.getElementById(id);
+const VALID_DELIVERY_TYPES = new Set(['Inbound','Dropship']);
+function canConfirmPO() {
+  return !STATE.busy && (STATE.targetMode === 'existing' ? Boolean($('existingPoSelect').value) : VALID_DELIVERY_TYPES.has($('deliveryTypeSelect').value)) && (!getSelectedItems().some(x=>!isReady(x)) || $('unpaidPaymentAck').checked);
+}
 const fmtNumber = (value) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const fmtMoney = (value) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -64,10 +68,11 @@ function showAlert(message, type = '') {
 function setBusy(busy) {
   STATE.busy = busy;
   $('refreshBtn').disabled = busy;
-  $('createPoBtn').disabled = busy || STATE.selected.size === 0 || STATE.lockedAfterPartial;
+  $('createPoBtn').disabled = busy || STATE.selected.size === 0 || STATE.lockedAfterPartial || !VALID_DELIVERY_TYPES.has($('deliveryTypeSelect').value);
   $('existingPoBtn').disabled = busy || STATE.selected.size === 0 || STATE.lockedAfterPartial;
   $('loadMoreBtn').disabled = busy;
-  $('confirmCreateBtn').disabled = busy;
+  $('confirmCreateBtn').disabled = !canConfirmPO();
+  $('deliveryTypeSelect').disabled = busy;
   $('confirmCreateBtn').textContent = busy ? 'Saving PO…' : (STATE.targetMode === 'existing' ? 'Confirm & add items' : 'Confirm & create PO');
 }
 function connection(status, label) {
@@ -883,13 +888,15 @@ function addProductRow(tbody,item,index,orderIndex=0) {
     cost.classList.toggle('invalid',STATE.selected.has(item.id)&&!validCost(cost.value));
     updateSelection();
   });
-  costCell.append(cost);
+  const costEditor=document.createElement('div');
+  costEditor.className='cost-editor';
+  costEditor.append(cost);
   const costActions=document.createElement('div');
   costActions.className='cost-row-actions';
   const copyPrice=document.createElement('button');
   copyPrice.type='button';
   copyPrice.className='cost-mini-btn copy-price-btn';
-  copyPrice.textContent='Copy';
+  copyPrice.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
   copyPrice.title='Copy this PO Unit Cost for pasting into another row';
   copyPrice.setAttribute('aria-label','Copy PO Unit Cost for '+getOfficialProductName(item));
   copyPrice.disabled=!validCost(cost.value);
@@ -897,13 +904,14 @@ function addProductRow(tbody,item,index,orderIndex=0) {
   const pastePrice=document.createElement('button');
   pastePrice.type='button';
   pastePrice.className='cost-mini-btn paste-price-btn';
-  pastePrice.textContent='Paste';
+  pastePrice.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a2 2 0 0 1 2-2h2M8 12h8M8 16h6"/></svg>';
   pastePrice.title='Paste a copied price or a column from Excel into this row';
   pastePrice.setAttribute('aria-label','Paste PO Unit Cost for '+getOfficialProductName(item));
   pastePrice.disabled=cost.disabled;
   pastePrice.addEventListener('click',()=>pasteUnitCost(cost));
   costActions.append(copyPrice,pastePrice);
-  costCell.append(costActions);
+  costEditor.append(costActions);
+  costCell.append(costEditor);
   cost.addEventListener('input',()=>{copyPrice.disabled=!validCost(cost.value);});
   cost.addEventListener('blur',()=>{copyPrice.disabled=!validCost(cost.value);});
   tbody.append(tr);
@@ -1083,7 +1091,8 @@ function updateSelection() {
   $('selectedBadge').textContent = String(selected.length);
   $('supplierBadge').textContent = supplier ? 'Supplier ' + supplier : 'No supplier selected';
   $('totalPreview').textContent = 'Total: ' + (selected.length ? fmtMoney(total) : '—');
-  $('createPoBtn').disabled = !valid || STATE.busy || STATE.lockedAfterPartial;
+  const hasDeliveryType = VALID_DELIVERY_TYPES.has($('deliveryTypeSelect').value);
+  $('createPoBtn').disabled = !valid || STATE.busy || STATE.lockedAfterPartial || !hasDeliveryType;
   $('existingPoBtn').disabled = !valid || STATE.busy || STATE.lockedAfterPartial;
   const missingSuppliers=selected.filter(x=>!x.Supplier?.id).length;
   const missingCosts=selected.filter(x=>!validCost(STATE.costs.get(x.id))).length;
@@ -1094,10 +1103,11 @@ function updateSelection() {
   else if (missingSuppliers) reason='Assign Supplier Code to '+missingSuppliers+' selected item(s).';
   else if (missingCosts) reason='Enter Unit Cost for '+missingCosts+' selected item(s).';
   else if (selected.some(x=>!validPurchaseQty(x))) reason='PO Qty must be a positive whole number.';
+  else if (!hasDeliveryType) reason='Choose Delivery Type for a new PO.';
   else if (selected.some(item=>!isReady(item))) reason='Customer payment missing: confirmation required before PO creation.';
   else reason='Ready to create one PO from '+new Set(selected.map(getOrderId)).size+' SO(s).';
   $('actionReason').textContent=reason;
-  $('actionReason').classList.toggle('action-ready',valid);
+  $('actionReason').classList.toggle('action-ready',valid && hasDeliveryType);
   $('createPoBtn').title=reason;
   $('selectAll').disabled = STATE.busy || STATE.lockedAfterPartial;
   const eligible = getVisibleItems().filter(isSelectable);
@@ -1174,6 +1184,13 @@ async function openReview(mode='new') {
     const review = buildReview();
     const poSelector=$('existingPoPicker');
     poSelector.classList.toggle('hidden',STATE.targetMode!=='existing');
+    if (STATE.targetMode==='new' && !VALID_DELIVERY_TYPES.has($('deliveryTypeSelect').value)) {
+      showAlert('Choose Delivery Type before creating a new PO.','error');
+      $('deliveryTypeSelect').focus();
+      return;
+    }
+    $('deliveryTypeReview').classList.toggle('hidden',STATE.targetMode!=='new');
+    $('deliveryTypeSummary').textContent=STATE.targetMode==='new' ? $('deliveryTypeSelect').value : '';
     $('existingPoSelect').replaceChildren(new Option('Choose existing PO…',''));
     $('modalTitle').textContent=STATE.targetMode==='existing'?'Add items to existing PO':'Confirm purchase order';
     $('confirmCreateBtn').textContent=STATE.targetMode==='existing'?'Confirm & add items':'Confirm & create PO';
@@ -1197,7 +1214,7 @@ async function openReview(mode='new') {
         $('unpaidOrderList').append(li);
       }
     }
-    $('confirmCreateBtn').disabled=hasUnpaid || STATE.targetMode==='existing';
+    $('confirmCreateBtn').disabled=!canConfirmPO();
 
     $('summarySupplier').textContent = review.selected[0].Supplier.name;
     $('summaryOrders').textContent = String(new Set(review.rows.map((row) => row.soId)).size);
@@ -1281,6 +1298,14 @@ async function createPurchaseOrder() {
   catch(error) {closeReview();showAlert(error.message,'error');return;}
   const hasUnpaid=review.selected.some(item=>!isReady(item));
   const mode=STATE.targetMode;
+  const deliveryType=$('deliveryTypeSelect').value;
+  if(mode==='new' && !VALID_DELIVERY_TYPES.has(deliveryType)){
+    $('confirmCreateBtn').disabled=true;
+    closeReview();
+    showAlert('Choose Delivery Type before creating a new PO.','error');
+    $('deliveryTypeSelect').focus();
+    return;
+  }
   const chosenPO=STATE.existingPOs.find(po=>po.id===$('existingPoSelect').value);
   if(mode==='existing' && (!chosenPO || !ELIGIBLE_PO_STATUSES.has(chosenPO.status))){showAlert('Choose an eligible existing PO.','error');return;}
   if (hasUnpaid && !$('unpaidPaymentAck').checked) {
@@ -1304,7 +1329,7 @@ async function createPurchaseOrder() {
       // Backward-compatible envelope: does not change the existing two-argument
       // Deluge function or its split / list / append command routes.
       const ownerId=await resolveCurrentUserId();
-      payload.linesJson='__PROCUREMENT_CREATE_FOR_USER__:'+JSON.stringify({ownerId,linesJson:payload.linesJson});
+      payload.linesJson='__PROCUREMENT_CREATE_FOR_USER__:'+JSON.stringify({ownerId,deliveryType,linesJson:payload.linesJson});
     }
     if(mode==='existing') {
       // Server dispatch: never call the REST-disabled append function directly.
@@ -1327,6 +1352,7 @@ async function createPurchaseOrder() {
         const bookedIds=new Set(review.selected.map(item=>item.id));
         STATE.items=STATE.items.filter(item=>!bookedIds.has(item.id));
         for(const id of bookedIds) {STATE.selected.delete(id);STATE.costs.delete(id);STATE.poQty.delete(id);}
+        if(mode==='new') $('deliveryTypeSelect').value='';
         showAlert('');
       } else {
         STATE.lockedAfterPartial=true;
@@ -1504,7 +1530,8 @@ async function startup() {
   $('selectAll').addEventListener('change', (ev) => selectAllVisible(ev.target.checked));
   $('createPoBtn').addEventListener('click',()=>openReview('new'));
   $('existingPoBtn').addEventListener('click',()=>openReview('existing'));
-  const canConfirm=()=>!STATE.busy && (STATE.targetMode!=='existing'||Boolean($('existingPoSelect').value)) && (!getSelectedItems().some(x=>!isReady(x))||$('unpaidPaymentAck').checked);
+  const canConfirm=canConfirmPO;
+  $('deliveryTypeSelect').addEventListener('change',()=>{updateSelection();$('confirmCreateBtn').disabled=!canConfirm();});
   $('existingPoSelect').addEventListener('change',()=>{$('confirmCreateBtn').disabled=!canConfirm();});
   $('closeModalBtn').addEventListener('click', closeReview);
   $('cancelModalBtn').addEventListener('click', closeReview);

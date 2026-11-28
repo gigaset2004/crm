@@ -633,12 +633,14 @@
 #ordersTable th#soItemHeading{padding-left:1px!important;padding-right:1px!important;text-align:center}
 #ordersTable .search-combo--supplier .search-combo-trigger{font-size:10px;padding:4px 3px}
 #ordersTable .supplier-select{font-size:10px;padding:4px 3px}
-#ordersTable .cost-row-actions{display:flex;gap:4px;justify-content:stretch;margin-top:5px}
+#ordersTable .cost-editor{display:flex;align-items:center;gap:4px;width:100%;min-width:0}
+#ordersTable .cost-editor .cost-input{flex:1 1 0;width:0!important;min-width:0!important;max-width:none!important;margin:0!important}
+#ordersTable .cost-row-actions{display:flex;flex-direction:column;gap:2px;flex:0 0 22px;margin:0}
 #ordersTable .cost-mini-btn{
-  flex:1 1 0;min-width:0;min-height:22px;padding:2px 3px;border-radius:5px;
-  font-size:10px;font-weight:740;border:1px solid #cddbed;color:#2860ac;
-  background:#f4f8ff;line-height:1.1;white-space:nowrap;
+  display:flex;align-items:center;justify-content:center;flex:0 0 17px;width:22px;height:17px;min-width:0;min-height:0;padding:1px;border-radius:4px;
+  border:1px solid #cddbed;color:#2860ac;background:#f4f8ff;line-height:1;
 }
+#ordersTable .cost-mini-btn svg{display:block;width:13px;height:13px;pointer-events:none}
 #ordersTable .cost-mini-btn:hover:not(:disabled){background:#e3efff;border-color:#93b5e4}
 #ordersTable .cost-mini-btn:focus-visible{outline:2px solid #5085db;outline-offset:1px}
 #ordersTable .cost-mini-btn:disabled{opacity:.42}
@@ -676,6 +678,16 @@
 }
 @media(max-width:680px){
   .cost-paste-toolbar{flex-direction:column;align-items:stretch}
-  #ordersTable .cost-row-actions{justify-content:flex-start}
-  #ordersTable .cost-mini-btn{flex:0 0 62px}
+  #ordersTable .cost-row-actions{justify-content:center}
 }
+
+/* v1.9.25: permanent Delivery Type selector in the bottom action bar. */
+.delivery-type-field{display:flex;align-items:center;min-width:135px;flex:0 0 auto;white-space:nowrap}
+.delivery-type-field select{width:100%;min-height:36px;height:36px;border:1px solid #cbd5e1;border-radius:7px;padding:5px 8px;background:#fff;color:#203858;font-size:12px;font-weight:650}
+.delivery-type-field select:focus{outline:none;border-color:#6c9fe6;box-shadow:0 0 0 2px #e3eeff}
+.delivery-type-review{margin:10px 0;padding:8px 12px;background:#f4f7fc;border:1px solid #dbe4f0;border-radius:7px;font-size:12px}
+@media(min-width:801px){.bottom-actions{gap:10px;flex-wrap:wrap;justify-content:flex-end}.action-reason{max-width:160px}.bottom-actions .btn{padding-left:12px;padding-right:12px}}
+@media(max-width:800px){.bottom-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.bottom-actions .action-reason,.bottom-actions strong,.delivery-type-field{grid-column:1/-1}.bottom-actions #existingPoBtn{grid-column:1;grid-row:4}.bottom-actions #createPoBtn{grid-column:2;grid-row:4}.bottom-actions .delivery-type-field{grid-row:3}.bottom-actions .btn{width:100%;white-space:normal}.shell{padding-bottom:235px}}
+
+/* v1.9.25: align selector and action buttons on one desktop row. */
+@media(min-width:1101px){.bottom-actions{flex-wrap:nowrap}.bottom-actions .btn{height:36px;padding-top:0;padding-bottom:0}.delivery-type-field select{height:36px}.selection-details{min-width:0;flex:1 1 auto}.bottom-actions{flex:0 0 auto}}

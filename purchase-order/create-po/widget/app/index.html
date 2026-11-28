@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://live.zwidgets.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; font-src 'self'; base-uri 'self'; form-action 'none'" />
   <title>Procurement | MinMaxDeals</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles-v1.9.25.css" />
   <script defer src="https://live.zwidgets.com/js-sdk/1.2/ZohoEmbededAppSDK.min.js"></script>
   <script defer src="searchable-select.js"></script>
-  <script defer src="widget.js"></script>
+  <script defer src="widget-v1.9.25.js"></script>
 </head>
 <body>
   <div class="shell">
@@ -104,8 +104,8 @@
         <div><span class="count-badge" id="selectedBadge">0</span><strong>Selected lines</strong><span id="supplierBadge" class="supplier-code">No supplier selected</span></div>
         <p id="selectionHint" class="sticky-validation-hint">PO Qty must be a positive whole number. One supplier per PO. PO Available may become negative.</p>
       </div>
-      <div class="bottom-actions"><span id="actionReason" class="action-reason" aria-live="polite">Select products to create a PO.</span><strong id="totalPreview">Total: —</strong><button class="btn btn-outline" id="existingPoBtn" type="button" disabled>Add to Existing PO</button><button class="btn btn-primary" id="createPoBtn" type="button" disabled>Create New PO <span aria-hidden="true">→</span></button></div>
-    <div class="build-version" id="buildVersion" aria-label="Deployed widget version">Procurement Widget v1.9.22 · build 2026-11-16</div>
+      <div class="bottom-actions"><span id="actionReason" class="action-reason" aria-live="polite">Select products to create a PO.</span><strong id="totalPreview">Total: —</strong><button class="btn btn-outline" id="existingPoBtn" type="button" disabled>Add to Existing PO</button><label class="delivery-type-field" for="deliveryTypeSelect"><select id="deliveryTypeSelect" required aria-required="true" aria-label="Delivery Type"><option value="">Delivery Type *</option><option value="Inbound">Inbound</option><option value="Dropship">Dropship</option></select></label><button class="btn btn-primary" id="createPoBtn" type="button" disabled>Create New PO <span aria-hidden="true">→</span></button></div>
+    <div class="build-version" id="buildVersion" aria-label="Deployed widget version">Procurement Widget v1.9.25 · build 2026-11-28</div>
     </aside>
 
     <div class="modal-backdrop hidden" id="confirmModal" role="presentation">
@@ -115,6 +115,7 @@
         <h2 id="modalTitle">Confirm purchase order</h2>
         <p id="modalSubtitle"></p>
         <div id="existingPoPicker" class="existing-po-picker hidden"><label for="existingPoSelect">Existing Purchase Order</label><select id="existingPoSelect"><option value="">Choose existing PO…</option></select><p id="existingPoHelp">Eligible: Created, Requested, Confirmed, Deposit paid, Partially Paid.</p></div>
+        <p id="deliveryTypeReview" class="delivery-type-review hidden">Delivery Type: <strong id="deliveryTypeSummary"></strong></p>
         <div class="summary-grid"><div><span>Supplier</span><strong id="summarySupplier">—</strong></div><div><span>Source orders</span><strong id="summaryOrders">—</strong></div><div><span>Total units</span><strong id="summaryUnits">—</strong></div><div><span>Estimated cost</span><strong id="summaryCost">—</strong></div></div>
         <div class="modal-scroll"><table class="review-table"><thead><tr><th>Product</th><th class="numeric">Qty</th><th class="numeric">Unit cost</th><th class="numeric">Amount</th></tr></thead><tbody id="summaryRows"></tbody></table></div>
         <div id="unpaidOrderWarning" class="unpaid-order-warning hidden" role="alert">

@@ -1,25 +1,26 @@
 # Procurement Workspace / Create PO widget
 
-## Current archived widget: v1.9.22 (2026-11-16)
+## Current archived widget: v1.9.25 (2026-11-28)
 
-- **Widget:** v1.9.22 — [source](widget/) | [installation ZIP](releases/v1.9.22/Procurement_Widget_v1.9.22.zip)
-- [Immutable v1.9.22 source snapshot](releases/v1.9.22/widget/)
-- [Full release notes](releases/v1.9.22/widget/README.txt)
+- **Widget:** v1.9.25 — [source](widget/) | [installation ZIP](releases/v1.9.25/Procurement_Widget_v1.9.25.zip)
+- [Immutable v1.9.25 source snapshot](releases/v1.9.25/widget/)
+- [Full release notes](releases/v1.9.25/widget/README.txt)
 
 ### Install
 
-Upload the v1.9.22 ZIP in **Zoho CRM → Developer Hub → Widgets → Procurement Workspace / Create PO**. Replace only the widget files; the linked Deluge functions do not need changes for this UI release.
+Upload the v1.9.25 ZIP in **Zoho CRM → Developer Hub → Widgets → Procurement Workspace / Create PO**. The ZIP is repackaged from the verified identical file contents of the approved v1.9.25 build.
 
 ### Main changes
 
-- Wide, compact table with separate Brand, UPC, CRM Product Name, Offer Product Name, Supplier, SO Number, SO Qty, PO Qty, PO Unit Cost columns.
-- SO Number, Brand, and CRM Product Name links to CRM records.
-- Narrow number and supplier columns.
-- Visible per-line Copy/Paste price controls and paste-from-Excel price column.
-- Product/offer names passed through the existing procurement Deluge functions; v1.9.19 added Offer_Product_Name handling and preserves distinct offer-name rows.
+- Required Delivery Type (Inbound or Dropship) in the bottom action bar before creating a new PO.
+- No Delivery Type requirement when appending to an existing PO.
+- Delivery Type is transmitted in the existing owner envelope.
+- Compact copy/paste icon buttons stacked to the right of PO Unit Cost.
+- Delivery Type placeholder inside the selector; desktop actions remain on one line.
+- Versioned CSS and JavaScript filenames to avoid stale assets.
 
 ### Dependencies and history
 
-The CRM Deluge backend remains at its separately managed production version (last related updates were v1.9.19). Widget releases are UI packages; installing them alone does not deploy Deluge code.
+Requires the corresponding v1.9.23-or-later Procurement Create PO backend that validates and saves Delivery_Type and invokes the PO Drive-folder automation. Backend deployment is managed separately; this release does not modify production CRM or deploy Deluge code.
 
-Previous releases remain unchanged, including [v1.9.18](releases/v1.9.18/) and earlier.
+Previous releases remain unchanged: [v1.9.22](releases/v1.9.22/) and [v1.9.18](releases/v1.9.18/).

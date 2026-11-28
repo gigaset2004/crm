@@ -1,3 +1,30 @@
+Procurement Widget v1.9.24 - 2026-11-28
+
+WORKING BASE: v1.9.23.
+- Delivery Type selector permanently visible in bottom action bar.
+- Create New PO disabled until Inbound or Dropship is selected; existing PO append does not require a type.
+- Review displays the selected type, without resetting it; successful new PO clears selection.
+- Existing backend owner envelope retains deliveryType. No backend changes required.
+- Versioned JS/CSS filenames prevent stale cached v1.9.23 assets.
+
+--- PREVIOUS VERSION ---
+
+Procurement Widget v1.9.23 - 2026-11-28
+
+WORKING BASE: v1.9.22. All existing procurement features retained.
+
+NEW:
+- Required Delivery Type (Inbound or Dropship) in final review for NEW POs.
+- No default; Confirm & create PO remains disabled until explicitly selected.
+- Existing payment acknowledgement remains mandatory where applicable.
+- Existing PO append, split, list and other routes are unchanged.
+- Delivery Type is sent in the existing owner envelope to Procurement Create PO.
+- The server must save Delivery_Type at initial PO creation and invoke the existing PO Google Drive folder function.
+
+INSTALL: Replace the existing Create PO/Procurement widget ZIP in Zoho CRM. Requires corresponding Procurement Create PO backend update.
+
+--- PREVIOUS VERSION HISTORY ---
+
 Procurement Widget v1.9.22 - 2026-11-16
 
 WORKING BASE: v1.9.21. UI only; procurement backend functions untouched.
@@ -329,3 +356,9 @@ v1.9.16 — server-side missing-order-line recovery
 - Missing unlinked positive-quantity item IDs are appended once, with full SO context, including supplier and product.
 - The embedded widget skips redundant CRM SDK reconciliation if the server confirms its check and maintains COQL-native pagination offsets.
 - Original PO creation, split behavior, filters, permissions and Sales Order data are unchanged.
+
+
+v1.9.25 - Compact UI only
+- Copy and Paste icon buttons stacked to the right of each PO Unit Cost field.
+- Delivery Type placeholder inside the selector; single-line desktop actions.
+- Existing clipboard, validation and CRM request logic unchanged.
