@@ -1,0 +1,155 @@
+string standalone.shipment_drive_sync_widget(string shipmentId)
+{
+// Assign PO widget bridge v1.1.0 | 2026-11-28
+result = Map();
+result.put("status","error");
+result.put("message","Shipment folder synchronization could not be verified.");
+// Backward-compatible operation routing through the existing OAuth-enabled gateway.
+// Plain Shipment ID retains original Google Drive behavior.
+if(shipmentId != null && shipmentId.startsWith("products:"))
+{
+	productShipmentId = shipmentId.getSuffix("products:");
+	if(productShipmentId.matches("^[0-9]{15,20}$"))
+	{
+		return standalone.shipment_products_sync(productShipmentId);
+	}
+	result.put("message","Invalid Shipment products request.");
+	return result.toString();
+}
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$"))
+	{
+		result.put("message","Invalid Shipment ID.");
+		return result.toString();
+	}
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(ship == null || ship.get("id") == null)
+	{
+		result.put("message","Shipment not found.");
+		return result.toString();
+	}
+	shipType = ifnull(ship.get("Shipment_Type"),"").toString();
+	if(shipType != "Inbound" && shipType != "Dropship")
+	{
+		result.put("message","Select Inbound or Dropship before synchronizing folders.");
+		return result.toString();
+	}
+	automation.shipment_drive_sync(shipmentId);
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	folderUrl = ifnull(ship.get("Packing_Details_Folder"),"").toString();
+	if(!folderUrl.startsWith("https://drive.google.com/drive/folders/"))
+	{
+		result.put("message","Shipment folder was not created. Check CRM function logs.");
+		return result.toString();
+	}
+	folderId = folderUrl.getSuffix("https://drive.google.com/drive/folders/").toList("?").get(0);
+	target = invokeurl
+	[
+		url :"https://www.googleapis.com/drive/v3/files/" + folderId + "?supportsAllDrives=true&fields=id,trashed,mimeType,appProperties"
+		type :GET
+		connection:"google_drive"
+	];
+	if(target == null || target.get("id") != folderId || target.get("trashed") == true || target.get("mimeType") != "application/vnd.google-apps.folder" || target.get("appProperties") == null || target.get("appProperties").get("crmShipmentId") != shipmentId)
+	{
+		result.put("message","Shipment folder could not be verified.");
+		return result.toString();
+	}
+	result.put("folder",folderUrl);
+	query = Map();
+	query.put("select_query","select id, Purchase_Order from Shipment_PO_Links where Shipment = '" + shipmentId + "' limit 200");
+	raw = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/coql"
+		type :POST
+		parameters:query.toString()
+		detailed:true
+		connection:"zoho_crm_connection"
+		content-type:"application/json"
+	];
+	rows = List();
+	if(raw == null)
+	{
+		return result.toString();
+	}
+	http = ifnull(raw.get("responseCode"),0).toLong();
+	if(http == 200)
+	{
+		resp = raw.get("responseText").toString().toMap();
+		if(resp.get("data") == null || resp.get("info") != null && resp.get("info").get("more_records") == true)
+		{
+			return result.toString();
+		}
+		rows = resp.get("data");
+	}
+	else if(http != 204)
+	{
+		return result.toString();
+	}
+	seen = List();
+	missing = List();
+	verified = 0;
+	for each  row in rows
+	{
+		ref = row.get("Purchase_Order");
+		if(ref == null || ref.get("id") == null)
+		{
+			missing.add("Invalid PO link");
+			continue;
+		}
+		poId = ref.get("id").toString();
+		if(seen.contains(poId))
+		{
+			continue;
+		}
+		seen.add(poId);
+		po = zoho.crm.getRecordById("Purchase_Orders",poId.toLong());
+		if(po == null || po.get("id") == null)
+		{
+			missing.add(poId);
+			continue;
+		}
+		poName = ifnull(po.get("Subject"),poId).toString();
+		poUrl = ifnull(po.get("Folder"),"").toString();
+		if(!poUrl.startsWith("https://drive.google.com/drive/folders/"))
+		{
+			missing.add(poName);
+			continue;
+		}
+		poFolder = poUrl.getSuffix("https://drive.google.com/drive/folders/").toList("?").get(0);
+		meta = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files/" + poFolder + "?supportsAllDrives=true&fields=id,parents,trashed,appProperties"
+			type :GET
+			connection:"google_drive"
+		];
+		if(meta != null && meta.get("id") == poFolder && meta.get("trashed") != true && meta.get("appProperties") != null && meta.get("appProperties").get("crmPoId") == poId && meta.get("parents") != null && meta.get("parents").contains(folderId))
+		{
+			verified = verified + 1;
+		}
+		else
+		{
+			missing.add(poName);
+		}
+	}
+	result.put("verified",verified);
+	result.put("total",seen.size());
+	result.put("missing",missing);
+	if(missing.isEmpty())
+	{
+		result.put("status","success");
+		result.put("message","Drive folders verified: " + verified + " PO(s).");
+	}
+	else
+	{
+		result.put("status","partial");
+		result.put("message","Drive folders verified: " + verified + "/" + seen.size() + ". Needs review: " + missing.toString(", "));
+	}
+}
+catch (e)
+{
+	info "[Shipment Drive Widget] ERROR " + e;
+	result.put("message","Drive synchronization could not be verified. Check CRM function logs.");
+}
+return result.toString();
+}
