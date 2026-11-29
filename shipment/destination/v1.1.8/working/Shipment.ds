@@ -1,0 +1,723 @@
+void automation.Shipment(String shipmentId)
+{
+shipId = ifnull(shipmentId,"").toString().trim();
+info "[Shipment] START id=" + shipId;
+if(ifnull(shipId,"").trim() == "")
+{
+	info "[Shipment] " + "Shipment ID is missing.";
+	return;
+}
+ship = zoho.crm.getRecordById("Shipments",shipId.toLong());
+if(ship == null || ship.isEmpty() || ship.get("id") == null)
+{
+	info "[Pickup Request] Shipment not found";
+	info "[Shipment] " + "Shipment not found.";
+	return;
+}
+status = ifnull(ship.get("Shipment_Status"),"").toString();
+shipmentType = ifnull(ship.get("Shipment_Type"),"").toString();
+if(status != "Pending Pick up" || shipmentType != "Dropship")
+{
+	info "[Shipment] SKIP status=" + status;
+	return;
+}
+prevStatus = ifnull(ship.get("Pickup_Request_Status"),"").toString();
+if(prevStatus == "Sent" || prevStatus == "Sending")
+{
+	info "[Shipment] Duplicate sending blocked; status=" + prevStatus;
+	return;
+}
+errorClear = Map();
+errorClear.put("Pickup_Request_Error","");
+zoho.crm.updateRecord("Shipments",shipId.toLong(),errorClear);
+shipName = ifnull(ship.get("Name"),shipId).toString();
+newline = hexToText("0A");
+stops = zoho.crm.getRelatedRecords("Pickup_Locations","Shipments",shipId.toLong(),1,200);
+if(stops == null || stops.isEmpty())
+{
+	errorText = "No Pickup Locations. Add pickup points to Shipment.";
+	errorMap = Map();
+	errorMap.put("Pickup_Request_Status","Failed");
+	errorMap.put("Pickup_Request_Error",errorText);
+	zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+	info "[Shipment] ERROR: " + errorText;
+	return;
+}
+orderedStops = List();
+sortKeys = List();
+stopByKey = Map();
+for each  s in stops
+{
+	if(s.get("id") != null)
+	{
+		seq = ifnull(s.get("Stop_Number"),9999).toString().toLong();
+		sortKey = ("000000" + seq.toString()).right(6) + "_" + s.get("id").toString();
+		sortKeys.add(sortKey);
+		stopByKey.put(sortKey,s);
+	}
+}
+sortKeys = sortKeys.sort(true);
+for each  key in sortKeys
+{
+	orderedStops.add(stopByKey.get(key));
+}
+stops = orderedStops;
+if(stops.isEmpty())
+{
+	errorText = "Pickup Locations have no valid records.";
+	errorMap = Map();
+	errorMap.put("Pickup_Request_Status","Failed");
+	errorMap.put("Pickup_Request_Error",errorText);
+	zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+	info "[Shipment] ERROR: " + errorText;
+	return;
+}
+forwarderName = "Forwarder";
+forwarderEmail = ifnull(ship.get("Forwarder_Email"),"").toString().trim();
+fwdLookup = ship.get("Forwarder");
+if(fwdLookup != null && fwdLookup.get("id") != null)
+{
+	fwd = zoho.crm.getRecordById("Logistics",fwdLookup.get("id").toString().toLong());
+	if(fwd != null && fwd.get("id") != null)
+	{
+		forwarderName = ifnull(fwd.get("Name"),"Forwarder").toString();
+		fwdEmail = ifnull(fwd.get("Email"),"").toString().trim();
+		if(fwdEmail != "")
+		{
+			forwarderEmail = fwdEmail;
+		}
+	}
+}
+if(forwarderEmail == "")
+{
+	errorText = "Select Forwarder or enter Forwarder Email.";
+	errorMap = Map();
+	errorMap.put("Pickup_Request_Status","Failed");
+	errorMap.put("Pickup_Request_Error",errorText);
+	zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+	info "[Shipment] ERROR: " + errorText;
+	return;
+}
+emailText = "Hello," + newline + "" + newline + "Please arrange pickup for shipment " + shipName + "." + newline + "" + newline + "";
+n = 0;
+for each  stop in stops
+{
+	if(stop.get("id") == null)
+	{
+		continue;
+	}
+	n = n + 1;
+	stopId = stop.get("id").toString();
+	stopNo = ifnull(stop.get("Stop_Number"),n).toString();
+	source = ifnull(stop.get("Pickup_Source"),"").toString();
+	supLookup = stop.get("Supplier");
+	if(source == "Supplier" && (supLookup == null || supLookup.get("id") == null))
+	{
+		errorText = "Pickup " + stopNo + ": Supplier lookup missing.";
+		errorMap = Map();
+		errorMap.put("Pickup_Request_Status","Failed");
+		errorMap.put("Pickup_Request_Error",errorText);
+		zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+		info "[Shipment] ERROR: " + errorText;
+		return;
+	}
+	whLookup = stop.get("Pickup_Warehouse");
+	originName = "";
+	srcName = "";
+	srcAddress = "";
+	srcHours = "";
+	srcPhone = "";
+	srcInstructions = "";
+	if(source == "Warehouse" || supLookup == null && whLookup != null)
+	{
+		if(whLookup != null && whLookup.get("id") != null)
+		{
+			wh = zoho.crm.getRecordById("Logistics",whLookup.get("id").toString().toLong());
+			if(wh != null && wh.get("id") != null)
+			{
+				originName = ifnull(wh.get("Name"),"").toString();
+				srcName = originName;
+				srcAddress = ifnull(wh.get("Address_Combined_Details"),"").toString();
+				srcHours = ifnull(wh.get("Warehouse_Hours"),"").toString();
+				srcPhone = ifnull(wh.get("Phone"),"").toString();
+				srcInstructions = ifnull(wh.get("Comments"),"").toString();
+			}
+		}
+	}
+	else if(supLookup != null && supLookup.get("id") != null)
+	{
+		sup = zoho.crm.getRecordById("Vendors",supLookup.get("id").toString().toLong());
+		if(sup != null && sup.get("id") != null)
+		{
+			originName = ifnull(sup.get("Vendor_Name"),"").toString();
+			srcName = ifnull(sup.get("Warehouse_name"),"").toString();
+			srcAddress = ifnull(sup.get("Logistics_Address_Combined"),"").toString().trim();
+			if(srcAddress == "")
+			{
+				if(ifnull(sup.get("Warehouse_Address_is_the_Same_as_business_address"),"") == "Yes")
+				{
+					srcAddress = ifnull(sup.get("Address_Combined_Details"),"").toString().trim();
+				}
+				else
+				{
+					addrParts = List();
+					if(ifnull(sup.get("Warehouse_Street"),"").toString().trim() != "")
+					{
+						addrParts.add(sup.get("Warehouse_Street").toString().trim());
+					}
+					if(ifnull(sup.get("Warehouse_City"),"").toString().trim() != "")
+					{
+						addrParts.add(sup.get("Warehouse_City").toString().trim());
+					}
+					if(ifnull(sup.get("Warehouse_State"),"").toString().trim() != "")
+					{
+						addrParts.add(sup.get("Warehouse_State").toString().trim());
+					}
+					if(ifnull(sup.get("Warehouse_Zip"),"").toString().trim() != "")
+					{
+						addrParts.add(sup.get("Warehouse_Zip").toString().trim());
+					}
+					if(ifnull(sup.get("Warehouse_Country"),"").toString().trim() != "")
+					{
+						addrParts.add(sup.get("Warehouse_Country").toString().trim());
+					}
+					for each  aPart in addrParts
+					{
+						if(srcAddress != "")
+						{
+							srcAddress = srcAddress + ", ";
+						}
+						srcAddress = srcAddress + aPart;
+					}
+				}
+			}
+			srcHours = ifnull(sup.get("Hours_of_operation"),"").toString();
+			srcPhone = ifnull(sup.get("Warehouse_Phone"),"").toString();
+			srcInstructions = ifnull(sup.get("Warehouse_Pickup_Notes"),"").toString();
+		}
+	}
+	updates = Map();
+	whName = ifnull(stop.get("Warehouse_Name"),"").toString().trim();
+	if(whName == "" && srcName != "")
+	{
+		whName = srcName;
+		updates.put("Warehouse_Name",whName);
+	}
+	address = ifnull(stop.get("Pickup_Address"),"").toString().trim();
+	if(address == "" && srcAddress != "")
+	{
+		address = srcAddress;
+		updates.put("Pickup_Address",address);
+	}
+	hours = ifnull(stop.get("Warehouse_Hours"),"").toString().trim();
+	if(hours == "" && srcHours != "")
+	{
+		hours = srcHours;
+		updates.put("Warehouse_Hours",hours);
+	}
+	warehousePhone = ifnull(stop.get("Warehouse_Phone"),"").toString().trim();
+	if(warehousePhone == "" && srcPhone != "")
+	{
+		warehousePhone = srcPhone;
+		updates.put("Warehouse_Phone",warehousePhone);
+	}
+	instructions = ifnull(stop.get("Pickup_Instructions"),"").toString().trim();
+	if(instructions == "" && srcInstructions != "")
+	{
+		instructions = srcInstructions;
+		updates.put("Pickup_Instructions",instructions);
+	}
+	contactName = ifnull(stop.get("Contact_Name"),"").toString().trim();
+	contactPhone = ifnull(stop.get("Contact_Phone"),"").toString().trim();
+	contactEmail = ifnull(stop.get("Contact_Email"),"").toString().trim();
+	contactLookup = stop.get("Warehouse_Contact");
+	if(contactLookup != null && contactLookup.get("id") != null)
+	{
+		contact = zoho.crm.getRecordById("Contacts",contactLookup.get("id").toString().toLong());
+		if(contact != null && contact.get("id") != null)
+		{
+			if(contactName == "")
+			{
+				contactName = (ifnull(contact.get("First_Name"),"").toString() + " " + ifnull(contact.get("Last_Name"),"").toString()).trim();
+				if(contactName != "")
+				{
+					updates.put("Contact_Name",contactName);
+				}
+			}
+			if(contactPhone == "")
+			{
+				contactPhone = ifnull(contact.get("Phone"),ifnull(contact.get("Mobile"),"")).toString().trim();
+				if(contactPhone != "")
+				{
+					updates.put("Contact_Phone",contactPhone);
+				}
+			}
+			if(contactEmail == "")
+			{
+				contactEmail = ifnull(contact.get("Email"),"").toString().trim();
+				if(contactEmail != "")
+				{
+					updates.put("Contact_Email",contactEmail);
+				}
+			}
+		}
+	}
+	if(address == "")
+	{
+		errorText = "Pickup " + stopNo + ": Pickup Address missing.";
+		errorMap = Map();
+		errorMap.put("Pickup_Request_Status","Failed");
+		errorMap.put("Pickup_Request_Error",errorText);
+		zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+		info "[Shipment] ERROR: " + errorText;
+		return;
+	}
+	if(updates.size() > 0)
+	{
+		result = zoho.crm.updateRecord("Shipment_Pickup_Locations",stopId.toLong(),updates);
+		if(result.get("id") == null && ifnull(result.get("code"),"") != "SUCCESS")
+		{
+			info "[Pickup Request] Point sync failed " + stopId + ": " + result;
+			errorText = "Could not update Pickup " + stopNo + ". Check logs.";
+			errorMap = Map();
+			errorMap.put("Pickup_Request_Status","Failed");
+			errorMap.put("Pickup_Request_Error",errorText);
+			zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+			info "[Shipment] ERROR: " + errorText;
+			return;
+		}
+	}
+	emailText = emailText + "PICKUP " + stopNo + "" + newline + "";
+	if(originName != "")
+	{
+		emailText = emailText + "Supplier / Location: " + originName + "" + newline + "";
+	}
+	if(whName != "")
+	{
+		emailText = emailText + "Warehouse: " + whName + "" + newline + "";
+	}
+	emailText = emailText + "Address: " + address + "" + newline + "";
+	poNames = ifnull(stop.get("Related_POs"),"").toString().trim();
+	if(poNames == "" && supLookup != null && supLookup.get("id") != null)
+	{
+		linked = ifnull(ship.get("POs_IDs"),"").toString().replaceAll(",","|");
+		for each  rawId in linked.toList("|")
+		{
+			poId = rawId.trim();
+			if(poId != "" && poId.length() >= 15)
+			{
+				po = zoho.crm.getRecordById("Purchase_Orders",poId.toLong());
+				if(po != null && po.get("id") != null && po.get("Vendor_Name") != null)
+				{
+					if(po.get("Vendor_Name").get("id").toString() == supLookup.get("id").toString())
+					{
+						if(poNames != "")
+						{
+							poNames = poNames + ", ";
+						}
+						poNames = poNames + ifnull(po.get("Subject"),poId).toString();
+					}
+				}
+			}
+		}
+		if(poNames != "")
+		{
+			poUpdate = Map();
+			poUpdate.put("Related_POs",poNames);
+			poResult = zoho.crm.updateRecord("Shipment_Pickup_Locations",stopId.toLong(),poUpdate);
+			if(poResult.get("id") == null && ifnull(poResult.get("code"),"") != "SUCCESS")
+			{
+				info "[Pickup Request] PO reference save failed: " + poResult;
+			}
+		}
+	}
+	if(poNames != "")
+	{
+		emailText = emailText + "PO(s): " + poNames + "" + newline + "";
+	}
+	if(hours != "")
+	{
+		emailText = emailText + "Warehouse hours: " + hours + "" + newline + "";
+	}
+	if(contactName != "")
+	{
+		emailText = emailText + "Contact: " + contactName + "" + newline + "";
+	}
+	if(contactPhone != "")
+	{
+		emailText = emailText + "Contact phone: " + contactPhone + "" + newline + "";
+	}
+	if(warehousePhone != "" && warehousePhone != contactPhone)
+	{
+		emailText = emailText + "Warehouse phone: " + warehousePhone + "" + newline + "";
+	}
+	if(contactEmail != "")
+	{
+		emailText = emailText + "Contact email: " + contactEmail + "" + newline + "";
+	}
+	if(instructions != "")
+	{
+		emailText = emailText + "Pickup instructions: " + instructions + "" + newline + "";
+	}
+	emailText = emailText + "" + newline + "";
+}
+// Destination v1.1.0: determine source from Shipment Type and lookup, not legacy fields.
+destType = "";
+destinationShipType = ifnull(ship.get("Shipment_Type"),"").toString();
+if(destinationShipType == "Inbound" || destinationShipType == "Dropship")
+{
+	destType = "Warehouse";
+}
+else if(destinationShipType == "Outbound" || destinationShipType == "Direct Shipment")
+{
+	destType = "Customer";
+}
+destName = "";
+if(destType == "Warehouse" && ship.get("Destination_Warehouse") != null)
+{
+	destName = ifnull(ship.get("Destination_Warehouse").get("name"),"").toString().trim();
+}
+else if(destType == "Customer" && ship.get("Customer_Company") != null)
+{
+	destName = ifnull(ship.get("Customer_Company").get("name"),"").toString().trim();
+}
+destAddress = ifnull(ship.get("Delivery_Address"),"").toString().trim();
+destHours = ifnull(ship.get("Destination_Hours"),"").toString().trim();
+destPhone = ifnull(ship.get("Destination_Phone"),"").toString().trim();
+destContact = "";
+if(ship.get("Destination_Contact_Lookup") != null)
+{
+	destContact = ifnull(ship.get("Destination_Contact_Lookup").get("name"),"").toString().trim();
+}
+destEmail = ifnull(ship.get("Destination_Email"),"").toString().trim();
+destNotes = ifnull(ship.get("Destination_Notes"),"").toString().trim();
+destMap = Map();
+if(ship.get("Destination_Contact_Lookup") != null)
+{
+	destContactId = ifnull(ship.get("Destination_Contact_Lookup").get("id"),"").toString();
+	destRef = ship.get("Destination_Warehouse");
+	if(destType == "Customer")
+	{
+		destRef = ship.get("Customer_Company");
+	}
+	contactVerified = false;
+	if(destRef != null && destContactId.matches("^[0-9]{15,20}$") && ifnull(destRef.get("id"),"").toString().matches("^[0-9]{15,20}$"))
+	{
+		destSourceId = destRef.get("id").toString();
+		checkQuery = Map();
+		if(destType == "Warehouse")
+		{
+			checkQuery.put("select_query","select id from Logistics_X_Contacts where (Logistics_Services = '" + destSourceId + "' and Logistics = '" + destContactId + "') limit 1");
+		}
+		else if(destType == "Customer")
+		{
+			checkQuery.put("select_query","select id from Contacts where (Account_Name = '" + destSourceId + "' and id = '" + destContactId + "') limit 1");
+		}
+		if(checkQuery.size() > 0)
+		{
+			checkContact = invokeurl
+			[
+				url :"https://www.zohoapis.com/crm/v8/coql"
+				type :POST
+				parameters:checkQuery.toString()
+				connection:"zoho_crm_connection"
+				content-type:"application/json"
+			];
+			if(checkContact != null && checkContact.get("data") != null && !checkContact.get("data").isEmpty())
+			{
+				contactVerified = true;
+			}
+		}
+	}
+	if(!contactVerified)
+	{
+		errorText = "Destination Contact does not belong to the selected destination or could not be verified. Select the correct contact.";
+		errorMap = Map();
+		errorMap.put("Pickup_Request_Status","Failed");
+		errorMap.put("Pickup_Request_Error",errorText);
+		zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+		info "[Pickup Request] " + errorText;
+		return;
+	}
+}
+if(destType == "Warehouse" && ship.get("Destination_Warehouse") != null)
+{
+	target = zoho.crm.getRecordById("Logistics",ship.get("Destination_Warehouse").get("id").toString().toLong());
+	if(target != null && target.get("id") != null)
+	{
+		if(destName == "")
+		{
+			destName = ifnull(target.get("Name"),"").toString();
+		}
+		if(destAddress == "")
+		{
+			destAddress = ifnull(target.get("Address_Combined_Details"),"").toString();
+			destMap.put("Delivery_Address",destAddress);
+		}
+		if(destHours == "")
+		{
+			destHours = ifnull(target.get("Warehouse_Hours"),"").toString();
+			if(destHours != "")
+			{
+				destMap.put("Destination_Hours",destHours);
+			}
+		}
+		if(destPhone == "")
+		{
+			destPhone = ifnull(target.get("Phone"),"").toString();
+			if(destPhone != "")
+			{
+				destMap.put("Destination_Phone",destPhone);
+			}
+		}
+		if(destNotes == "")
+		{
+			destNotes = ifnull(target.get("Comments"),"").toString();
+			if(destNotes != "")
+			{
+				destMap.put("Destination_Notes",destNotes);
+			}
+		}
+	}
+}
+else if(destType == "Customer" && ship.get("Customer_Company") != null)
+{
+	customer = zoho.crm.getRecordById("Accounts",ship.get("Customer_Company").get("id").toString().toLong());
+	if(customer != null && customer.get("id") != null)
+	{
+		if(destName == "")
+		{
+			destName = ifnull(customer.get("Shipping_warehouse_name"),ifnull(customer.get("Account_Name"),"")).toString();
+		}
+		if(destAddress == "")
+		{
+			destAddress = ifnull(customer.get("Logistics_Address_Combined"),"").toString();
+			if(destAddress == "")
+			{
+				shippingSame = ifnull(customer.get("Shipping_address_the_same"),"").toString();
+				useBilling = ifnull(customer.get("Shipping_Street"),"").toString().trim() == "" && shippingSame == "Yes";
+				customerParts = List();
+				if(useBilling)
+				{
+					if(ifnull(customer.get("Billing_Street"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Billing_Street").toString().trim());
+					}
+					if(ifnull(customer.get("Billing_City"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Billing_City").toString().trim());
+					}
+					if(ifnull(customer.get("Billing_State"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Billing_State").toString().trim());
+					}
+					if(ifnull(customer.get("Billing_Code"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Billing_Code").toString().trim());
+					}
+					if(ifnull(customer.get("Billing_Country"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Billing_Country").toString().trim());
+					}
+				}
+				else
+				{
+					if(ifnull(customer.get("Shipping_Street"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Shipping_Street").toString().trim());
+					}
+					if(ifnull(customer.get("Shipping_City"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Shipping_City").toString().trim());
+					}
+					if(ifnull(customer.get("Shipping_State"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Shipping_State").toString().trim());
+					}
+					if(ifnull(customer.get("Shipping_Code"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Shipping_Code").toString().trim());
+					}
+					if(ifnull(customer.get("Shipping_Country"),"").toString().trim() != "")
+					{
+						customerParts.add(customer.get("Shipping_Country").toString().trim());
+					}
+				}
+				for each  cPart in customerParts
+				{
+					if(destAddress != "")
+					{
+						destAddress = destAddress + ", ";
+					}
+					destAddress = destAddress + cPart;
+				}
+			}
+			destMap.put("Delivery_Address",destAddress);
+		}
+		if(destPhone == "")
+		{
+			destPhone = ifnull(customer.get("Warehouse_phone"),ifnull(customer.get("Phone"),"")).toString();
+			if(destPhone != "")
+			{
+				destMap.put("Destination_Phone",destPhone);
+			}
+		}
+		if(destHours == "")
+		{
+			destHours = ifnull(customer.get("Account_Site"),"").toString();
+			if(destHours != "")
+			{
+				destMap.put("Destination_Hours",destHours);
+			}
+		}
+		if(destNotes == "")
+		{
+			destNotes = ifnull(customer.get("Logistics_comments"),"").toString();
+			if(destNotes != "")
+			{
+				destMap.put("Destination_Notes",destNotes);
+			}
+		}
+	}
+}
+if(destAddress == "")
+{
+	errorText = "Destination Address missing.";
+	errorMap = Map();
+	errorMap.put("Pickup_Request_Status","Failed");
+	errorMap.put("Pickup_Request_Error",errorText);
+	zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+	info "[Shipment] ERROR: " + errorText;
+	return;
+}
+if(destMap.size() > 0)
+{
+	resp = zoho.crm.updateRecord("Shipments",shipId.toLong(),destMap);
+	if(resp.get("id") == null && ifnull(resp.get("code"),"") != "SUCCESS")
+	{
+		info "[Pickup Request] Destination sync failed " + resp;
+		errorText = "Could not save Destination details. Check logs.";
+		errorMap = Map();
+		errorMap.put("Pickup_Request_Status","Failed");
+		errorMap.put("Pickup_Request_Error",errorText);
+		zoho.crm.updateRecord("Shipments",shipId.toLong(),errorMap);
+		info "[Shipment] ERROR: " + errorText;
+		return;
+	}
+}
+emailText = emailText + "DESTINATION" + newline + "";
+if(destName != "")
+{
+	emailText = emailText + "Location: " + destName + "" + newline + "";
+}
+emailText = emailText + "Address: " + destAddress + "" + newline + "";
+if(destHours != "")
+{
+	emailText = emailText + "Receiving hours: " + destHours + "" + newline + "";
+}
+if(destContact != "")
+{
+	emailText = emailText + "Contact: " + destContact + "" + newline + "";
+}
+if(destPhone != "")
+{
+	emailText = emailText + "Phone: " + destPhone + "" + newline + "";
+}
+if(destEmail != "")
+{
+	emailText = emailText + "Email: " + destEmail + "" + newline + "";
+}
+if(destNotes != "")
+{
+	emailText = emailText + "Delivery instructions: " + destNotes + "" + newline + "";
+}
+emailText = emailText + "" + newline + "Please confirm pickup arrangements and the estimated delivery date." + newline + "" + newline + "Best regards," + newline + "MinMaxDeals";
+subject = "Pickup Request - " + shipName;
+requestData = Map();
+requestData.put("Pickup_Request_Subject",subject);
+requestData.put("Pickup_Request_Body",emailText);
+requestData.put("Forwarder_Email",forwarderEmail);
+requestData.put("Pickup_Request_CC","");
+requestData.put("Pickup_Request_Status","Not Prepared");
+upd = zoho.crm.updateRecord("Shipments",shipId.toLong(),requestData);
+if(upd.get("id") == null && ifnull(upd.get("code"),"") != "SUCCESS")
+{
+	info "[Pickup Request] Save draft fields failed: " + upd;
+	info "[Shipment] " + "Could not save Pickup Request. See logs.";
+	return;
+}
+fromEmail = ifnull(zoho.loginuserid,"").toString().trim();
+if(fromEmail == "")
+{
+	info "[Shipment] ERROR: Sender email missing.";
+	failedMap = Map();
+	failedMap.put("Pickup_Request_Status","Failed");
+	failedMap.put("Pickup_Request_Error","Email send failed or sender email not configured. Check function logs.");
+	zoho.crm.updateRecord("Shipments",shipId.toLong(),failedMap);
+	return;
+}
+sendingMap = Map();
+sendingMap.put("Pickup_Request_Status","Sending");
+sendingResp = zoho.crm.updateRecord("Shipments",shipId.toLong(),sendingMap);
+if(sendingResp == null || sendingResp.get("id") == null && ifnull(sendingResp.get("code"),"") != "SUCCESS")
+{
+	info "[Shipment] ERROR: Cannot lock request before sending: " + sendingResp;
+	return;
+}
+fromMap = Map();
+fromMap.put("user_name","MinMaxDeals");
+fromMap.put("email",fromEmail);
+toMap = Map();
+toMap.put("user_name",forwarderName);
+toMap.put("email",forwarderEmail);
+toList = List();
+toList.add(toMap);
+letter = Map();
+letter.put("from",fromMap);
+letter.put("to",toList);
+letter.put("subject",subject);
+letter.put("content",emailText);
+letter.put("mail_format","text");
+letters = List();
+letters.add(letter);
+payload = Map();
+payload.put("data",letters);
+sendResp = invokeurl
+[
+	url :"https://www.zohoapis.com/crm/v8/Shipments/" + shipId + "/actions/send_mail"
+	type :POST
+	body:payload.toString()
+	headers:{"content-type":"application/json"}
+	connection:"zoho_crm_connection"
+];
+info "[Shipment] Send API response: " + sendResp;
+if(sendResp == null || sendResp.get("data") == null || sendResp.get("data").isEmpty())
+{
+	info "[Shipment] WARNING: Unknown sending outcome. Keeping Sending status. Check Emails before retrying.";
+	warningMap = Map();
+	warningMap.put("Pickup_Request_Error","Sending result unknown. Check Emails before retrying.");
+	zoho.crm.updateRecord("Shipments",shipId.toLong(),warningMap);
+	return;
+}
+firstResult = sendResp.get("data").get(0);
+if(ifnull(firstResult.get("code"),"").toString() != "SUCCESS")
+{
+	failedMap = Map();
+	failedMap.put("Pickup_Request_Status","Failed");
+	failedMap.put("Pickup_Request_Error","Email send failed or sender email not configured. Check function logs.");
+	errResp = zoho.crm.updateRecord("Shipments",shipId.toLong(),failedMap);
+	info "[Shipment] ERROR: Email rejected. Response=" + firstResult + " Status result=" + errResp;
+	return;
+}
+doneMap = Map();
+doneMap.put("Pickup_Request_Status","Sent");
+doneMap.put("Pickup_Request_Error","");
+doneMap.put("Pickup_Request_Sent_On",zoho.currenttime.toString("yyyy-MM-dd'T'HH:mm:ssXXX"));
+doneResp = zoho.crm.updateRecord("Shipments",shipId.toLong(),doneMap);
+if(doneResp == null || doneResp.get("id") == null && ifnull(doneResp.get("code"),"") != "SUCCESS")
+{
+	info "[Shipment] WARNING: Email sent, but status update failed: " + doneResp;
+	return;
+}
+info "[Shipment] SUCCESS. To: " + forwarderEmail + ". Supplier addresses are not recipients.";
+}
