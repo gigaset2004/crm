@@ -195,9 +195,9 @@ try
 		[
 			url :"https://www.googleapis.com/upload/drive/v3/files/" + fileId + "?uploadType=media&supportsAllDrives=true&fields=id,size,mimeType"
 			type :PATCH
-			body:fileData
-			headers:{"Content-Type":mime}
+			parameters:fileData
 			connection:"google_drive"
+			content-type:"application/octet-stream"
 		];
 		if(upload == null || upload.get("id") != fileId || ifnull(upload.get("size"),"0").toLong() != fileSize)
 		{
