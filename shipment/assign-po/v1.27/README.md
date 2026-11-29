@@ -27,3 +27,8 @@
 - Replace the unsupported embedded SDK Purchase_Items COQL read with CRM V8 server-side synchronization. The existing OAuth-enabled shipment_drive_sync_widget accepts its original plain Shipment ID for Drive and products:<ShipmentID> for product synchronization. No new REST activation required.
 - Shipment Products Sync uses verified CRM V8 linked PO lines and append-only updates. Existing row IDs and PO/product counts are verified, and updates use If-Unmodified-Since. Existing fields and quantities are not overwritten. Existing unlink guard remains active in the current session.
 - CRM accepted both function implementations; exact COQL read on the test PO returned 200 units. Full runtime test from connector blocked by schedule OAuth scope; temporary test function removed. Widget still needs end-to-end execution in CRM.
+
+## Release verification — 2026-11-28
+- **WORKING:** User confirmed Assign PO v1.27 works in Zoho CRM after deployment.
+- ZIP and both server-side Deluge functions are retained in this release directory.
+- This confirmation covers the reported Assign PO product synchronization issue. It does not independently certify every Google Drive permission or folder-move scenario.
