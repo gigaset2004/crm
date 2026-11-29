@@ -1,0 +1,109 @@
+void automation.shipment_drive_queue_worker(string shipmentId)
+{
+// Shipment Drive Queue Worker v1.0.1 | 2026-11-28
+// Invoked asynchronously by workflow, not by the Assign PO widget.
+// Only a queued request is processed; original folder, permission and verification logic is preserved.
+request = "";
+running = "";
+opts = Map();
+opts.put("trigger",List());
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$"))
+	{
+		return;
+	}
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(ship == null || ship.get("id") == null)
+	{
+		return;
+	}
+	request = ifnull(ship.get("Drive_Sync_Status"),"").toString();
+	if(!request.startsWith("Queued "))
+	{
+		return;
+	}
+	if(ship.get("Shipment_Status") == "Cancelled")
+	{
+		info "[Shipment Drive Queue] Cancelled shipment skipped.";
+		update = Map();
+		update.put("Drive_Sync_Status","Error | Shipment cancelled");
+		zoho.crm.updateRecord("Shipments",shipmentId.toLong(),update,opts);
+		return;
+	}
+	running = "Processing " + request.getSuffix("Queued ");
+	// Claim the request with an optimistic lock; avoid two workers on the same record.
+	patch = Map();
+	patch.put("Drive_Sync_Status",running);
+	rows = List();
+	rows.add(patch);
+	payload = Map();
+	payload.put("data",rows);
+	payload.put("trigger",List());
+	hdr = Map();
+	hdr.put("Content-Type","application/json");
+	hdr.put("If-Unmodified-Since",ship.get("Modified_Time").toString());
+	claim = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/Shipments/" + shipmentId
+		type :PUT
+		parameters:payload.toString()
+		headers:hdr
+		connection:"zoho_crm_connection"
+	];
+	if(claim == null || claim.get("data") == null || claim.get("data").isEmpty() || claim.get("data").get(0).get("code") != "SUCCESS")
+	{
+		info "[Shipment Drive Queue] Request claim not confirmed: " + claim;
+		latest = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+		if(latest != null && latest.get("Drive_Sync_Status") == request)
+		{
+			update = Map();
+			update.put("Drive_Sync_Status","Error | Request claim failed. Retry Complete Assign PO.");
+			zoho.crm.updateRecord("Shipments",shipmentId.toLong(),update,opts);
+		}
+		return;
+	}
+	raw = standalone.shipment_drive_sync_widget(shipmentId);
+	res = raw.toString().toMap();
+	status = ifnull(res.get("status"),"error").toString();
+	notice = ifnull(res.get("message"),"No verified result").toString();
+	if(status == "success")
+	{
+		finalStatus = "Synced | " + notice;
+	}
+	else
+	{
+		finalStatus = "Error | " + notice;
+	}
+	latest = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(latest != null && latest.get("Drive_Sync_Status") == running)
+	{
+		if(finalStatus.length() > 255)
+		{
+			finalStatus = finalStatus.subString(0,255);
+		}
+		update = Map();
+		update.put("Drive_Sync_Status",finalStatus);
+		saved = zoho.crm.updateRecord("Shipments",shipmentId.toLong(),update,opts);
+		info "[Shipment Drive Queue] Result: " + finalStatus + " CRM: " + saved;
+	}
+	else
+	{
+		info "[Shipment Drive Queue] Newer request exists; result not overwritten: " + res;
+	}
+}
+catch (e)
+{
+	info "[Shipment Drive Queue] ERROR " + e;
+	if(running != "")
+	{
+		latest = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+		if(latest != null && latest.get("Drive_Sync_Status") == running)
+		{
+			update = Map();
+			update.put("Drive_Sync_Status","Error | See Shipment Drive Queue Worker logs");
+			zoho.crm.updateRecord("Shipments",shipmentId.toLong(),update,opts);
+		}
+	}
+}
+}
