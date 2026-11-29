@@ -1,0 +1,92 @@
+{
+  "layout_rules": [
+    {
+      "created_time": "2022-10-21T07:03:14-04:00",
+      "description": "",
+      "active": false,
+      "source": "web",
+      "rid": "988bb2d1-0992-42a0-ac64-39202168103b",
+      "created_by": {
+        "name": "Andrew Stetsenko",
+        "id": "4888374000000337001",
+        "rid": "42e6c242-ee3b-4d8b-80c0-9c5790340a5f"
+      },
+      "primary_field": {
+        "api_name": "Shipment_Status",
+        "id": "4888374000001152559"
+      },
+      "layout": {
+        "name": "Standard",
+        "id": "4888374000001150015"
+      },
+      "modified_time": "2022-10-21T07:04:08-04:00",
+      "name": "Block adding PO when in transit",
+      "modified_by": {
+        "name": "Andrew Stetsenko",
+        "id": "4888374000000337001",
+        "rid": "42e6c242-ee3b-4d8b-80c0-9c5790340a5f"
+      },
+      "generated_type": "custom",
+      "id": "4888374000016242016",
+      "conditions": [
+        {
+          "sub_conditions": [
+            {
+              "query_id": "4888374000016242012",
+              "query_name": "",
+              "criteria": {
+                "comparator": "equal",
+                "field": {
+                  "api_name": "Shipment_Status",
+                  "id": "4888374000001152559"
+                },
+                "type": "value",
+                "value": [
+                  "Info requested",
+                  "New",
+                  "Pending Pick up",
+                  "Create Shipment"
+                ]
+              },
+              "actions": [
+                {
+                  "action_type": "show_fields",
+                  "elements": [
+                    {
+                      "resource": {
+                        "api_name": "Add_PO_Products",
+                        "id": "4888374000014757033"
+                      },
+                      "profiles": null,
+                      "action": {
+                        "id": "4888374000016242024",
+                        "rid": "64ff1c63-f008-4914-8af4-b13c639e0eee"
+                      },
+                      "profile_selection": "All",
+                      "type": "fields",
+                      "value": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "primary_condition": {
+            "comparator": "equal",
+            "field": {
+              "api_name": "Shipment_Status",
+              "id": "4888374000001152559"
+            },
+            "type": "value",
+            "value": [
+              "Info requested",
+              "New",
+              "Pending Pick up",
+              "Create Shipment"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
