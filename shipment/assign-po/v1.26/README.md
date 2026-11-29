@@ -1,0 +1,24 @@
+# Shipment PO Delivery Type sync — v1.23 / function v1.7
+
+- PO field `Delivery_Type` is a picklist (Inbound / Dropship), under Logistics Information.
+- On `Assign PO`, widget preflights the selected and already-linked POs; rejects mixed Inbound and Dropship before any new link is created. When all linked POs have the same nonempty Delivery Type, copies it into Shipment `Shipment_Type`, verifies readback, and preserves existing Shipped Products, Pickup Locations, and Blueprint process. If any PO is missing Delivery Type, existing Shipment Type remains unchanged with a warning.
+- On `CreateShipmentFromPOs`, function v1.6 mirrors the type when all selected PO types are set and match; rejects conflicting non-empty types; when any PO is missing Delivery Type, leaves Shipment Type unset without preventing legacy Shipment creation.
+- The ZIP must be uploaded to the active Zoho widget `Assign PO to Shipment`. GitHub commit does not deploy widget package.
+
+## v1.23 — Google Drive
+- After Add Selected and before Complete Assign PO, invokes OAuth-enabled `shipment_drive_sync_widget` through the Zoho CRM SDK. Server verifies linked PO folder parents and preserves folder IDs. Server also invokes managed owner access synchronization. Widget reports folder errors separately; on completion, users can retry or explicitly continue with links saved. Permissions are not independently verified by the widget.
+- Existing product, pickup, Delivery Type, Blueprint, layout and unlink behavior preserved. Unlink does not move folders back; access reconciliation after unlink is not included.
+- Upload the ZIP to the existing widget; index path /index.html. OAuth already enabled. No live widget test performed.
+
+## v1.24 — hosting package fix
+- Correct ZET package layout: app/index.html, app/app.js, app/styles.css and root plugin-manifest.json.
+- Same business logic as v1.23. Upload ZIP with index /index.html (relative to hosted /app).
+
+## v1.25 — CSS loading fix
+- Use physical versioned asset filenames, without query strings. Include identical v1.22 CSS inline as a fallback to Zoho's static-asset loading.
+- Keep the working app/ archive structure and /index.html hosting index.
+- Preserve all business logic; only asset references, packaging and displayed version changed.
+
+## v1.26 — Purchase Items read fix
+- Preserve existing getRecord read; when Purchase_Items is absent, empty or incomplete, use the logged-in user's SDK COQL query against Purchase_Items by Parent_Id, selecting the same fields required by the existing product sync. Tested this query against PO 4888374000134463031: one valid row, Quantity 200.
+- Keep existing validation, row matching, quantity preservation, and all Drive and Blueprint behavior. No production record modified during verification.
