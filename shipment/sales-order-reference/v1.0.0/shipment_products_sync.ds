@@ -1,0 +1,356 @@
+string standalone.shipment_products_sync(string shipmentId)
+{
+// Shipment Products Sync v1.0.1 | 2026-11-29
+// Server-side CRM V8. Append new rows; fill only unambiguous, empty Sales Order references on existing rows.
+out = Map();
+out.put("status","error");
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$"))
+	{
+		out.put("message","Invalid Shipment ID.");
+		return out.toString();
+	}
+	visibleShip = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(visibleShip == null || visibleShip.get("id") == null || visibleShip.get("$editable") == false || visibleShip.get("Shipment_Status") != "New")
+	{
+		out.put("message","Shipment is not accessible, editable, or in New status.");
+		return out.toString();
+	}
+	shipResponse = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/Shipments/" + shipmentId
+		type :GET
+		connection:"zoho_crm_connection"
+	];
+	if(shipResponse == null || shipResponse.get("data") == null || shipResponse.get("data").size() != 1)
+	{
+		out.put("message","Cannot read Shipment through CRM V8.");
+		return out.toString();
+	}
+	ship = shipResponse.get("data").get(0);
+	if(ship.get("id").toString() != shipmentId || ship.get("Shipment_Status") != "New" || !ship.containsKey("Shipped_Products") || ship.get("$has_more") != null && ship.get("$has_more").get("Shipped_Products") == true || ship.get("Modified_Time") == null)
+	{
+		out.put("message","Shipment state or complete Shipped Products cannot be verified.");
+		return out.toString();
+	}
+	existing = ifnull(ship.get("Shipped_Products"),List());
+	q = Map();
+	q.put("select_query","select id, Purchase_Order from Shipment_PO_Links where Shipment = '" + shipmentId + "' limit 200");
+	linkRaw = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/coql"
+		type :POST
+		parameters:q.toString()
+		detailed:true
+		connection:"zoho_crm_connection"
+		content-type:"application/json"
+	];
+	if(linkRaw == null || ifnull(linkRaw.get("responseCode"),0).toLong() != 200)
+	{
+		out.put("message","No verified linked Purchase Orders.");
+		return out.toString();
+	}
+	links = linkRaw.get("responseText").toString().toMap();
+	if(links.get("data") == null || links.get("data").isEmpty() || links.get("info") == null || links.get("info").get("more_records") == true)
+	{
+		out.put("message","Linked Purchase Orders cannot be read completely.");
+		return out.toString();
+	}
+	incoming = List();
+	seenPo = List();
+	seenLine = List();
+	expected = Map();
+	for each  link in links.get("data")
+	{
+		ref = link.get("Purchase_Order");
+		if(ref == null || ref.get("id") == null)
+		{
+			out.put("message","Invalid Purchase Order link.");
+			return out.toString();
+		}
+		poId = ref.get("id").toString();
+		if(!poId.matches("^[0-9]{15,20}$"))
+		{
+			out.put("message","Invalid linked PO ID.");
+			return out.toString();
+		}
+		if(seenPo.contains(poId))
+		{
+			continue;
+		}
+		seenPo.add(poId);
+		po = zoho.crm.getRecordById("Purchase_Orders",poId.toLong());
+		if(po == null || po.get("id") == null)
+		{
+			out.put("message","Linked Purchase Order is not accessible: " + poId);
+			return out.toString();
+		}
+		poName = ifnull(po.get("Subject"),poId).toString();
+		pq = Map();
+		pq.put("select_query","select id, Product_Name, Quantity, Offer_Product_Name, UPC, Brand, Linked_SOs from Purchase_Items where Parent_Id = '" + poId + "' limit 200");
+		items = invokeurl
+		[
+			url :"https://www.zohoapis.com/crm/v8/coql"
+			type :POST
+			parameters:pq.toString()
+			connection:"zoho_crm_connection"
+			content-type:"application/json"
+		];
+		if(items == null || items.get("data") == null || items.get("data").isEmpty() || items.get("info") == null || items.get("info").get("more_records") == true)
+		{
+			out.put("message","Purchase Items cannot be read completely: " + poName);
+			info "[Shipment Products] PO read failed: " + items;
+			return out.toString();
+		}
+		for each  item in items.get("data")
+		{
+			lineId = ifnull(item.get("id"),"").toString();
+			product = item.get("Product_Name");
+			if(!lineId.matches("^[0-9]{15,20}$") || seenLine.contains(lineId) || product == null || product.get("id") == null || item.get("Quantity") == null)
+			{
+				out.put("message","Invalid or duplicate Purchase Item in " + poName);
+				return out.toString();
+			}
+			productId = product.get("id").toString();
+			qty = item.get("Quantity").toDecimal();
+			if(!productId.matches("^[0-9]{15,20}$") || qty < 0 || qty != qty.toLong())
+			{
+				out.put("message","Invalid Product or non-integer quantity in " + poName);
+				return out.toString();
+			}
+			seenLine.add(lineId);
+			row = Map();
+			row.put("Product",{"id":productId});
+			row.put("Purchase_Order",{"id":poId});
+			row.put("Plan_Qty",qty.toLong());
+			for each  fieldName in {"Offer_Product_Name","UPC","Brand"}
+			{
+				val = ifnull(item.get(fieldName),"").toString().trim();
+				if(val != "")
+				{
+					row.put(fieldName,val);
+				}
+			}
+			soReference = ifnull(item.get("Linked_SOs"),"").toString().trim();
+			if(soReference != "")
+			{
+				row.put("Sales_Order",soReference);
+			}
+			entry = Map();
+			entry.put("lineId",lineId);
+			entry.put("pair",poId + "|" + productId);
+			entry.put("row",row);
+			incoming.add(entry);
+			expected.put(entry.get("pair"),ifnull(expected.get(entry.get("pair")),0).toLong() + 1);
+		}
+	}
+	// Match existing rows by PO+Product, preferring exact offer, UPC, brand.
+	// Every row can be used only once. Never send IDs of existing rows in updates.
+	existingIds = List();
+	existingByPair = Map();
+	for each  oldRow in existing
+	{
+		oldId = ifnull(oldRow.get("id"),"").toString();
+		if(!oldId.matches("^[0-9]{15,20}$") || existingIds.contains(oldId))
+		{
+			out.put("message","Cannot verify existing Shipment product row IDs.");
+			return out.toString();
+		}
+		existingIds.add(oldId);
+		if(oldRow.get("Purchase_Order") != null && oldRow.get("Product") != null && oldRow.get("Purchase_Order").get("id") != null && oldRow.get("Product").get("id") != null)
+		{
+			pair = oldRow.get("Purchase_Order").get("id").toString() + "|" + oldRow.get("Product").get("id").toString();
+			group = ifnull(existingByPair.get(pair),List());
+			group.add(oldRow);
+			existingByPair.put(pair,group);
+		}
+	}
+	matchedOld = List();
+	matchedNew = List();
+	for each  entry in incoming
+	{
+		row = entry.get("row");
+		group = ifnull(existingByPair.get(entry.get("pair")),List());
+		for each  oldRow in group
+		{
+			oldId = oldRow.get("id").toString();
+			if(!matchedOld.contains(oldId) && ifnull(oldRow.get("Offer_Product_Name"),"").toString().trim().toLowerCase() == ifnull(row.get("Offer_Product_Name"),"").toString().trim().toLowerCase() && ifnull(oldRow.get("UPC"),"").toString().trim().toLowerCase() == ifnull(row.get("UPC"),"").toString().trim().toLowerCase() && ifnull(oldRow.get("Brand"),"").toString().trim().toLowerCase() == ifnull(row.get("Brand"),"").toString().trim().toLowerCase())
+			{
+				matchedOld.add(oldId);
+				matchedNew.add(entry.get("lineId"));
+				break;
+			}
+		}
+	}
+	changes = List();
+	for each  entry in incoming
+	{
+		if(matchedNew.contains(entry.get("lineId")))
+		{
+			continue;
+		}
+		group = ifnull(existingByPair.get(entry.get("pair")),List());
+		found = false;
+		for each  oldRow in group
+		{
+			oldId = oldRow.get("id").toString();
+			if(!matchedOld.contains(oldId))
+			{
+				matchedOld.add(oldId);
+				found = true;
+				break;
+			}
+		}
+		if(!found)
+		{
+			changes.add(entry.get("row"));
+		}
+	}
+	if(existing.size() + changes.size() > 100)
+	{
+		out.put("message","Shipment exceeds the 100-row product limit. Split the Shipment.");
+		return out.toString();
+	}
+	// Populate existing blank references only when every source row for the same PO + Product agrees.
+	// Never overwrite an existing reference or infer an allocation from ambiguous PO lines.
+	referencesByPair = Map();
+	ambiguousPairs = List();
+	for each entry in incoming
+	{
+		pair = entry.get("pair");
+		reference = ifnull(entry.get("row").get("Sales_Order"),"").toString();
+		if(referencesByPair.containsKey(pair) && referencesByPair.get(pair) != reference)
+		{
+			if(!ambiguousPairs.contains(pair))
+			{
+				ambiguousPairs.add(pair);
+			}
+		}
+		else
+		{
+			referencesByPair.put(pair,reference);
+		}
+	}
+	referencePatches = List();
+	for each pair in existingByPair.keys()
+	{
+		reference = ifnull(referencesByPair.get(pair),"").toString();
+		if(reference != "" && !ambiguousPairs.contains(pair))
+		{
+			for each oldRow in existingByPair.get(pair)
+			{
+				if(ifnull(oldRow.get("Sales_Order"),"").toString().trim() == "")
+				{
+					patch = Map();
+					patch.put("id",oldRow.get("id").toString());
+					patch.put("Sales_Order",reference);
+					referencePatches.add(patch);
+				}
+			}
+		}
+	}
+	rowPatches = List();
+	rowPatches.addAll(changes);
+	rowPatches.addAll(referencePatches);
+	if(!rowPatches.isEmpty())
+	{
+		recordPatch = Map();
+		recordPatch.put("id",shipmentId);
+		recordPatch.put("Shipped_Products",rowPatches);
+		data = List();
+		data.add(recordPatch);
+		payload = Map();
+		payload.put("data",data);
+		payload.put("trigger",List());
+		hdr = Map();
+		hdr.put("Content-Type","application/json");
+		hdr.put("If-Unmodified-Since",ship.get("Modified_Time").toString());
+		saved = invokeurl
+		[
+			url :"https://www.zohoapis.com/crm/v8/Shipments/" + shipmentId
+			type :PUT
+			parameters:payload.toString()
+			headers:hdr
+			connection:"zoho_crm_connection"
+		];
+		if(saved == null || saved.get("data") == null || saved.get("data").isEmpty() || saved.get("data").get(0).get("code") != "SUCCESS")
+		{
+			out.put("message","Shipment product update was not confirmed. Refresh and retry.");
+			info "[Shipment Products] Update response: " + saved;
+			return out.toString();
+		}
+	}
+	verified = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/Shipments/" + shipmentId
+		type :GET
+		connection:"zoho_crm_connection"
+	];
+	if(verified == null || verified.get("data") == null || verified.get("data").size() != 1)
+	{
+		out.put("message","Shipment product update cannot be verified. Retry safely.");
+		return out.toString();
+	}
+	after = verified.get("data").get(0);
+	if(!after.containsKey("Shipped_Products") || after.get("$has_more") != null && after.get("$has_more").get("Shipped_Products") == true)
+	{
+		out.put("message","Shipment product readback incomplete.");
+		return out.toString();
+	}
+	finalRows = ifnull(after.get("Shipped_Products"),List());
+	actual = Map();
+	finalIds = List();
+	for each  finalRow in finalRows
+	{
+		finalIds.add(ifnull(finalRow.get("id"),"").toString());
+		if(finalRow.get("Purchase_Order") != null && finalRow.get("Product") != null && finalRow.get("Purchase_Order").get("id") != null && finalRow.get("Product").get("id") != null)
+		{
+			pair = finalRow.get("Purchase_Order").get("id").toString() + "|" + finalRow.get("Product").get("id").toString();
+			actual.put(pair,ifnull(actual.get(pair),0).toLong() + 1);
+		}
+	}
+	for each  oldId in existingIds
+	{
+		if(!finalIds.contains(oldId))
+		{
+			out.put("message","An existing Shipment product row is missing after sync. Review the Shipment.");
+			return out.toString();
+		}
+	}
+	for each  pair in expected.keys()
+	{
+		if(ifnull(actual.get(pair),0).toLong() < expected.get(pair).toLong())
+		{
+			out.put("message","Not all linked Purchase Items were verified. Retry safely.");
+			return out.toString();
+		}
+	}
+	out.put("status","success");
+	out.put("created",changes.size());
+	verifiedReferences = Map();
+	for each finalRow in finalRows
+	{
+		verifiedReferences.put(finalRow.get("id").toString(),ifnull(finalRow.get("Sales_Order"),"").toString());
+	}
+	for each patch in referencePatches
+	{
+		if(verifiedReferences.get(patch.get("id")) != patch.get("Sales_Order"))
+		{
+			out.put("status","error");
+			out.put("message","Sales Order reference update could not be verified.");
+			return out.toString();
+		}
+	}
+	out.put("updated",referencePatches.size());
+	out.put("total",finalRows.size());
+	out.put("message","Shipped Products verified.");
+}
+catch (e)
+{
+	out.put("message","Shipment product sync failed. Check function logs.");
+	info "[Shipment Products] ERROR " + e;
+}
+info "[Shipment Products] " + out;
+return out.toString();
+}
