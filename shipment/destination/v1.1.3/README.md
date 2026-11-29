@@ -1,0 +1,3 @@
+# Destination Contact Filter v1.1.3
+
+Replace the existing Detail Page onLoad script. No new server functions, workflows, or fields. Added documented ZDK scalar lookup ID accessor and related record shape handling. Related list is primary; direct warehouse record only a fallback with fewer than 10 rows (Prime NY direct read returns 10, related list 12). Double-parenthesis id criteria. On failure unlock native lookup, log the exception; server still checks membership. Verified REST rows and extraction logic for Prime LA (7), Prime NY (12), empty list, scalar accessor, and rejection of link IDs. Actual ZDK runtime not available; exact initial exception unconfirmed. Test in CRM browser.
