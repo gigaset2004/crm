@@ -1,0 +1,315 @@
+void automation.shipment_drive_sync(string shipmentId)
+{
+// Shipment Drive Sync v1.0.2 | 2026-11-28
+// Use confirmed Shipment_PO_Links, not the deprecated mirror. Never copy or delete folders.
+info "[Shipment Drive v1.0.2] START " + shipmentId;
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$"))
+	{
+		return;
+	}
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(ship == null || ship.get("id") == null)
+	{
+		return;
+	}
+	shipName = ifnull(ship.get("Name"),"").toString().trim();
+	shipType = ifnull(ship.get("Shipment_Type"),"").toString().trim();
+	if(shipName == "" || shipType != "Inbound" && shipType != "Dropship")
+	{
+		info "[Shipment Drive] Name or supported Shipment Type missing";
+		return;
+	}
+	noTriggers = Map();
+	noTriggers.put("trigger",List());
+	// Fetch authoritative PO links; do not rely on subform or legacy text.
+	q = Map();
+	q.put("select_query","select id, Purchase_Order, Shipment from Shipment_PO_Links where Shipment = '" + shipmentId + "' limit 200");
+	linkResponse = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/coql"
+		type :POST
+		parameters:q.toString()
+		detailed:true
+		connection:"zoho_crm_connection"
+		content-type:"application/json"
+	];
+	linkRows = List();
+	httpCode = ifnull(linkResponse.get("responseCode"),0).toLong();
+	if(httpCode == 200)
+	{
+		links = linkResponse.get("responseText").toString().toMap();
+		if(links.get("data") == null || links.get("info") != null && links.get("info").get("more_records") == true)
+		{
+			info "[Shipment Drive] Link query incomplete";
+			return;
+		}
+		linkRows = links.get("data");
+	}
+	else if(httpCode != 204)
+	{
+		info "[Shipment Drive] Link query failed: " + linkResponse;
+		return;
+	}
+	// Reuse existing Shipment folder, otherwise locate month and create once.
+	shipFolderUrl = ifnull(ship.get("Packing_Details_Folder"),"").toString().trim();
+	shipFolderId = "";
+	if(shipFolderUrl != "")
+	{
+		if(!shipFolderUrl.startsWith("https://drive.google.com/drive/folders/"))
+		{
+			info "[Shipment Drive] Existing folder URL not recognized";
+			return;
+		}
+		shipFolderId = shipFolderUrl.getSuffix("https://drive.google.com/drive/folders/").toList("?").get(0);
+	}
+	if(shipFolderId == "")
+	{
+		createdDate = ifnull(ship.get("Created_Time"),"").toString();
+		if(createdDate.length() < 10)
+		{
+			return;
+		}
+		yearName = createdDate.subString(0,4);
+		monthName = createdDate.subString(5,7) + "-" + createdDate.subString(0,10).toDate("yyyy-MM-dd").toString("MMMM");
+		parentId = "10GF0ihQHtkgHOUVd8Cs6cC2zbnE2_WW-";
+		if(shipType == "Dropship")
+		{
+			parentId = "1CsSG_SiFaacUq7LsoYh12hoiYW6fWGIw";
+		}
+		if(yearName == "2026" && monthName == "11-November")
+		{
+			parentId = "1X9QBWFdXbkIbtjWMqhmqGms8IGclkRDK";
+			if(shipType == "Dropship")
+			{
+				parentId = "1YqBHHl7nu7RTbtRNwgKSVpI81ODOUwt2";
+			}
+		}
+		else
+		{
+			levels = List();
+			levels.add(yearName);
+			levels.add(monthName);
+			for each  level in levels
+			{
+				params = Map();
+				params.put("q","'" + parentId + "' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = '" + level + "'");
+				params.put("fields","files(id,name),nextPageToken");
+				params.put("supportsAllDrives","true");
+				params.put("includeItemsFromAllDrives","true");
+				params.put("corpora","drive");
+				params.put("driveId","0AGzDbbJ_r-VtUk9PVA");
+				found = invokeurl
+				[
+					url :"https://www.googleapis.com/drive/v3/files"
+					type :GET
+					parameters:params
+					connection:"google_drive"
+				];
+				if(found == null || found.get("files") == null || found.get("files").size() != 1 || found.get("nextPageToken") != null)
+				{
+					info "[Shipment Drive] Year/month missing or not uniquely visible: " + level;
+					return;
+				}
+				parentId = found.get("files").get(0).get("id").toString();
+			}
+		}
+		params = Map();
+		params.put("q","trashed = false and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='crmShipmentId' and value='" + shipmentId + "' }");
+		params.put("fields","files(id,name),nextPageToken");
+		params.put("supportsAllDrives","true");
+		params.put("includeItemsFromAllDrives","true");
+		params.put("corpora","drive");
+		params.put("driveId","0AGzDbbJ_r-VtUk9PVA");
+		found = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files"
+			type :GET
+			parameters:params
+			connection:"google_drive"
+		];
+		if(found == null || found.get("files") == null || found.get("files").size() > 1 || found.get("nextPageToken") != null)
+		{
+			info "[Shipment Drive] Cannot safely resolve unique folder: " + found;
+			return;
+		}
+		if(found.get("files").size() == 1)
+		{
+			shipFolderId = found.get("files").get(0).get("id").toString();
+		}
+		else
+		{
+			meta = Map();
+			meta.put("name",shipName);
+			meta.put("mimeType","application/vnd.google-apps.folder");
+			parents = List();
+			parents.add(parentId);
+			meta.put("parents",parents);
+			props = Map();
+			props.put("crmShipmentId",shipmentId);
+			meta.put("appProperties",props);
+			newFolder = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name"
+				type :POST
+				parameters:meta.toString()
+				connection:"google_drive"
+				content-type:"application/json"
+			];
+			if(newFolder == null || newFolder.get("id") == null)
+			{
+				info "[Shipment Drive] Folder create failed: " + newFolder;
+				return;
+			}
+			shipFolderId = newFolder.get("id").toString();
+		}
+	}
+	if(!shipFolderId.matches("^[A-Za-z0-9_-]+$"))
+	{
+		return;
+	}
+	target = invokeurl
+	[
+		url :"https://www.googleapis.com/drive/v3/files/" + shipFolderId + "?supportsAllDrives=true&fields=id,name,mimeType,trashed,driveId,appProperties"
+		type :GET
+		connection:"google_drive"
+	];
+	if(target == null || target.get("id") != shipFolderId || target.get("driveId") != "0AGzDbbJ_r-VtUk9PVA" || target.get("mimeType") != "application/vnd.google-apps.folder" || target.get("trashed") == true || target.get("appProperties") == null || target.get("appProperties").get("crmShipmentId") != shipmentId)
+	{
+		info "[Shipment Drive] Existing target cannot be safely verified as this Shipment's folder: " + target;
+		return;
+	}
+	if(shipFolderUrl == "")
+	{
+		patch = Map();
+		patch.put("Packing_Details_Folder","https://drive.google.com/drive/folders/" + shipFolderId);
+		saved = zoho.crm.updateRecord("Shipments",shipmentId.toLong(),patch,noTriggers);
+		if(saved == null || saved.get("id") == null && ifnull(saved.get("code"),"") != "SUCCESS")
+		{
+			info "[Shipment Drive] Save folder link failed: " + saved;
+			return;
+		}
+	}
+	// Reconcile Shipment ACL once. Per-PO ACLs are reconciled inside the
+	// loop below, using their verified metadata instead of duplicate reads.
+	try 
+	{
+		shipAccess = standalone.drive_folder_access_sync("Shipments",shipmentId,"APPLY").toMap();
+		if(shipAccess.get("status") != "success" && shipAccess.get("status") != "partial")
+		{
+			info "[Shipment Drive] Shipment access not verified: " + shipAccess.get("message");
+			return;
+		}
+		if(shipAccess.get("folderMetadata") == null || shipAccess.get("folderMetadata").get("id") != shipFolderId || shipAccess.get("folderMetadata").get("inheritedPermissionsDisabled") != true)
+		{
+			info "[Shipment Drive] Shipment limited access not verified";
+			return;
+		}
+	}
+	catch (accessError)
+	{
+		info "[Shipment Drive] Shipment access error: " + accessError;
+		return;
+	}
+	seen = List();
+	movedCount = 0;
+	for each  row in linkRows
+	{
+		try 
+		{
+			poRef = row.get("Purchase_Order");
+			if(poRef == null || poRef.get("id") == null)
+			{
+				continue;
+			}
+			poId = poRef.get("id").toString();
+			if(seen.contains(poId))
+			{
+				continue;
+			}
+			seen.add(poId);
+			po = zoho.crm.getRecordById("Purchase_Orders",poId.toLong());
+			if(po == null || po.get("id") == null || ifnull(po.get("Delivery_Type"),"") != shipType)
+			{
+				info "[Shipment Drive] PO missing or wrong Delivery Type: " + poId;
+				continue;
+			}
+			poUrl = ifnull(po.get("Folder"),"").toString().trim();
+			if(poUrl == "")
+			{
+				automation.po_create_drive_folder(poId);
+				po = zoho.crm.getRecordById("Purchase_Orders",poId.toLong());
+				poUrl = ifnull(po.get("Folder"),"").toString().trim();
+			}
+			if(!poUrl.startsWith("https://drive.google.com/drive/folders/"))
+			{
+				info "[Shipment Drive] PO folder missing: " + poId;
+				continue;
+			}
+			poFolderId = poUrl.getSuffix("https://drive.google.com/drive/folders/").toList("?").get(0);
+			if(!poFolderId.matches("^[A-Za-z0-9_-]+$") || poFolderId == shipFolderId)
+			{
+				continue;
+			}
+			// The access helper already reads CRM ownership, the complete reverse
+			// link list, folder metadata and ACL. Reuse those verified results.
+			access = standalone.drive_folder_access_sync("Purchase_Orders",poId,"APPLY").toMap();
+			if(access.get("status") != "success" && access.get("status") != "partial")
+			{
+				info "[Shipment Drive] PO access not verified: " + poId + " " + access.get("message");
+				continue;
+			}
+			if(access.get("recordDeliveryType") != shipType || access.get("linkedShipmentIds") == null || access.get("linkedShipmentIds").size() != 1 || !access.get("linkedShipmentIds").contains(shipmentId))
+			{
+				info "[Shipment Drive] PO type changed or linked to another Shipment: " + poId;
+				continue;
+			}
+			folder = access.get("folderMetadata");
+			if(folder == null || folder.get("inheritedPermissionsDisabled") != true)
+			{
+				info "[Shipment Drive] PO limited access not verified: " + poId;
+				continue;
+			}
+			if(folder == null || folder.get("id") != poFolderId || folder.get("driveId") != "0AGzDbbJ_r-VtUk9PVA" || folder.get("mimeType") != "application/vnd.google-apps.folder" || folder.get("trashed") == true || folder.get("appProperties") == null || folder.get("appProperties").get("crmPoId") != poId || folder.get("parents") == null || folder.get("parents").size() != 1)
+			{
+				info "[Shipment Drive] Cannot verify PO folder ownership or parent: " + poId + " " + folder;
+				continue;
+			}
+			oldParent = folder.get("parents").get(0).toString();
+			if(oldParent == shipFolderId)
+			{
+				movedCount = movedCount + 1;
+				continue;
+			}
+			// Move atomically with addParents/removeParents, preserve folder ID and link.
+			move = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + poFolderId + "?supportsAllDrives=true&addParents=" + shipFolderId + "&removeParents=" + oldParent + "&fields=id,parents"
+				type :PATCH
+				parameters:"{}"
+				connection:"google_drive"
+				content-type:"application/json"
+			];
+			if(move != null && move.get("id") == poFolderId && move.get("parents") != null && move.get("parents").contains(shipFolderId))
+			{
+				movedCount = movedCount + 1;
+				info "[Shipment Drive] MOVED " + poId + " folder=" + poFolderId;
+			}
+			else
+			{
+				info "[Shipment Drive] Move failed for " + poId + ": " + move;
+			}
+		}
+		catch (poError)
+		{
+			info "[Shipment Drive] PO error: " + poError;
+		}
+	}
+	info "[Shipment Drive] DONE folder=" + shipFolderId + " verified PO folders=" + movedCount + "/" + seen.size();
+}
+catch (e)
+{
+	info "[Shipment Drive] ERROR " + e;
+}
+}
