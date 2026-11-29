@@ -1,0 +1,148 @@
+{
+  "layout_rules": [
+    {
+      "created_time": "2026-11-29T10:13:39-05:00",
+      "description": "Show destination warehouse for Inbound/Dropship; customer company for Outbound/Direct Shipment.",
+      "active": true,
+      "source": "api",
+      "rid": "e1360de2-6151-4b67-a305-47a4c82e70f3",
+      "created_by": {
+        "name": "Andrew Stetsenko",
+        "id": "4888374000000337001",
+        "rid": "42e6c242-ee3b-4d8b-80c0-9c5790340a5f"
+      },
+      "primary_field": {
+        "api_name": "Shipment_Type",
+        "id": "4888374000131751160",
+        "rid": "ddf44293-a75a-4daf-b5b4-202a7b0e5c50"
+      },
+      "layout": {
+        "name": "Standard",
+        "id": "4888374000001150015"
+      },
+      "modified_time": "2026-11-29T10:13:39-05:00",
+      "name": "Destination Visibility",
+      "modified_by": {
+        "name": "Andrew Stetsenko",
+        "id": "4888374000000337001",
+        "rid": "42e6c242-ee3b-4d8b-80c0-9c5790340a5f"
+      },
+      "generated_type": "custom",
+      "id": "4888374000134469101",
+      "conditions": [
+        {
+          "sub_conditions": [
+            {
+              "query_id": "4888374000134469097",
+              "query_name": "",
+              "criteria": {
+                "comparator": "equal",
+                "field": {
+                  "api_name": "Shipment_Type",
+                  "id": "4888374000131751160",
+                  "rid": "ddf44293-a75a-4daf-b5b4-202a7b0e5c50"
+                },
+                "type": "value",
+                "value": [
+                  "Inbound",
+                  "Dropship"
+                ]
+              },
+              "actions": [
+                {
+                  "action_type": "show_fields",
+                  "elements": [
+                    {
+                      "resource": {
+                        "api_name": "Destination_Warehouse",
+                        "id": "4888374000131718182",
+                        "rid": "13d975a4-362d-48c4-81ec-c16344a1c3c2"
+                      },
+                      "profiles": null,
+                      "action": {
+                        "id": "4888374000134469099",
+                        "rid": "cbbeacd6-e157-4658-a007-771d1f403562"
+                      },
+                      "profile_selection": "All",
+                      "type": "fields",
+                      "value": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "primary_condition": {
+            "comparator": "equal",
+            "field": {
+              "api_name": "Shipment_Type",
+              "id": "4888374000131751160",
+              "rid": "ddf44293-a75a-4daf-b5b4-202a7b0e5c50"
+            },
+            "type": "value",
+            "value": [
+              "Inbound",
+              "Dropship"
+            ]
+          }
+        },
+        {
+          "sub_conditions": [
+            {
+              "query_id": "4888374000134469098",
+              "query_name": "",
+              "criteria": {
+                "comparator": "equal",
+                "field": {
+                  "api_name": "Shipment_Type",
+                  "id": "4888374000131751160",
+                  "rid": "ddf44293-a75a-4daf-b5b4-202a7b0e5c50"
+                },
+                "type": "value",
+                "value": [
+                  "Outbound",
+                  "Direct Shipment"
+                ]
+              },
+              "actions": [
+                {
+                  "action_type": "show_fields",
+                  "elements": [
+                    {
+                      "resource": {
+                        "api_name": "Customer_Company",
+                        "id": "4888374000131751174",
+                        "rid": "e2dca9d9-fe53-424f-9295-04fdd77d6684"
+                      },
+                      "profiles": null,
+                      "action": {
+                        "id": "4888374000134469100",
+                        "rid": "897c87b9-e46f-450c-b0eb-7afe2c16f1a2"
+                      },
+                      "profile_selection": "All",
+                      "type": "fields",
+                      "value": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "primary_condition": {
+            "comparator": "equal",
+            "field": {
+              "api_name": "Shipment_Type",
+              "id": "4888374000131751160",
+              "rid": "ddf44293-a75a-4daf-b5b4-202a7b0e5c50"
+            },
+            "type": "value",
+            "value": [
+              "Outbound",
+              "Direct Shipment"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
