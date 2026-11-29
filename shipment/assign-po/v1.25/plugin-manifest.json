@@ -1,0 +1,19 @@
+{
+  "locale": [
+    "en"
+  ],
+  "service": "CRM",
+  "storage": false,
+  "whiteListedDomains": [],
+  "modules": {
+    "widgets": [
+      {
+        "location": "blueprint",
+        "name": "Assign PO to Shipment",
+        "url": "/app/index.html"
+      }
+    ]
+  },
+  "config": [],
+  "connectors": []
+}
