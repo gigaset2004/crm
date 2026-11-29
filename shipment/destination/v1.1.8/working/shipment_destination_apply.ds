@@ -1,0 +1,313 @@
+void automation.shipment_destination_apply(string shipmentId, string syncMode)
+{
+// Shipment Destination Sync v1.1.1 | 2026-11-29
+// Native workflow: SOURCE refreshes destination; CONTACT refreshes only contact details.
+// Destination details remain editable; no workflow on ordinary address edits.
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$") || syncMode != "SOURCE" && syncMode != "CONTACT")
+	{
+		return;
+	}
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(ship == null || ship.get("id") == null)
+	{
+		info "[Destination Sync] Shipment not found: " + shipmentId;
+		return;
+	}
+	shipType = ifnull(ship.get("Shipment_Type"),"").toString();
+	sourceType = "";
+	sourceModule = "";
+	sourceRef = null;
+	if(shipType == "Inbound" || shipType == "Dropship")
+	{
+		sourceType = "Warehouse";
+		sourceModule = "Logistics";
+		sourceRef = ship.get("Destination_Warehouse");
+	}
+	else if(shipType == "Outbound" || shipType == "Direct Shipment")
+	{
+		sourceType = "Customer";
+		sourceModule = "Accounts";
+		sourceRef = ship.get("Customer_Company");
+	}
+	if(sourceType == "")
+	{
+		info "[Destination Sync] Unsupported Shipment Type. Existing details preserved.";
+		return;
+	}
+	if(sourceRef == null || sourceRef.get("id") == null)
+	{
+		// Never retain an unrelated contact after the destination is removed.
+		clearPatch = Map();
+		clearPatch.put("Destination_Contact_Lookup",null);
+		if(syncMode == "SOURCE")
+		{
+			clearPatch.put("Delivery_Address",null);
+			clearPatch.put("Destination_Phone",null);
+			clearPatch.put("Destination_Email",null);
+			clearPatch.put("Destination_Hours",null);
+			clearPatch.put("Destination_Notes",null);
+		}
+		clearOpts = Map();
+		clearOpts.put("trigger",List());
+		// Recheck the current source before clearing.
+		current = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+		currentLookup = "Destination_Warehouse";
+		if(sourceType == "Customer")
+		{
+			currentLookup = "Customer_Company";
+		}
+		if(current != null && current.get("id") != null && ifnull(current.get("Shipment_Type"),"").toString() == shipType && current.get(currentLookup) == null)
+		{
+			clearResult = zoho.crm.updateRecord("Shipments",shipmentId.toLong(),clearPatch,clearOpts);
+			info "[Destination Sync] Destination cleared: " + clearResult;
+		}
+		return;
+	}
+	sourceId = sourceRef.get("id").toString();
+	if(!sourceId.matches("^[0-9]{15,20}$"))
+	{
+		info "[Destination Sync] Invalid lookup ID.";
+		return;
+	}
+	source = zoho.crm.getRecordById(sourceModule,sourceId.toLong());
+	if(source == null || source.get("id") == null)
+	{
+		info "[Destination Sync] Destination record unavailable: " + sourceId;
+		return;
+	}
+	destName = "";
+	destAddress = "";
+	destHours = "";
+	destPhone = "";
+	destEmail = "";
+	destNotes = "";
+	addressFields = List();
+	if(sourceType == "Warehouse")
+	{
+		destName = ifnull(source.get("Name"),ifnull(sourceRef.get("name"),"")).toString().trim();
+		destAddress = ifnull(source.get("Address_Combined_Details"),"").toString().trim();
+		destHours = ifnull(source.get("Warehouse_Hours"),"").toString().trim();
+		destPhone = ifnull(source.get("Phone"),"").toString().trim();
+		destEmail = ifnull(source.get("Email"),"").toString().trim();
+		destNotes = ifnull(source.get("Comments"),"").toString().trim();
+		addressFields = {"Street","City","State","Zip_Code","Country"};
+	}
+	else
+	{
+		destName = ifnull(source.get("Shipping_warehouse_name"),"").toString().trim();
+		if(destName == "")
+		{
+			destName = ifnull(source.get("Account_Name"),ifnull(sourceRef.get("name"),"")).toString().trim();
+		}
+		destAddress = ifnull(source.get("Logistics_Address_Combined"),"").toString().trim();
+		destHours = ifnull(source.get("Account_Site"),"").toString().trim();
+		destPhone = ifnull(source.get("Warehouse_phone"),"").toString().trim();
+		if(destPhone == "")
+		{
+			destPhone = ifnull(source.get("Phone"),"").toString().trim();
+		}
+		destNotes = ifnull(source.get("Logistics_comments"),"").toString().trim();
+		destEmail = ifnull(source.get("Company_email"),"").toString().trim();
+		if(ifnull(source.get("Shipping_address_the_same"),"") == "Yes" && ifnull(source.get("Shipping_Street"),"").toString().trim() == "")
+		{
+			addressFields = {"Billing_Street","Billing_City","Billing_State","Billing_Code","Billing_Country"};
+		}
+		else
+		{
+			addressFields = {"Shipping_Street","Shipping_City","Shipping_State","Shipping_Code","Shipping_Country"};
+		}
+	}
+	if(destAddress == "")
+	{
+		parts = List();
+		for each  api in addressFields
+		{
+			part = ifnull(source.get(api),"").toString().trim();
+			if(part != "")
+			{
+				parts.add(part);
+			}
+		}
+		destAddress = parts.toString(", ");
+	}
+	// Resolve complete membership from the existing CRM relationships.
+	contactIds = List();
+	q = Map();
+	if(sourceType == "Warehouse")
+	{
+		q.put("select_query","select Logistics from Logistics_X_Contacts where Logistics_Services = '" + sourceId + "' limit 200");
+	}
+	else
+	{
+		q.put("select_query","select id from Contacts where Account_Name = '" + sourceId + "' limit 200");
+	}
+	queryResp = invokeurl
+	[
+		url :"https://www.zohoapis.com/crm/v8/coql"
+		type :POST
+		parameters:q.toString()
+		detailed:true
+		connection:"zoho_crm_connection"
+		content-type:"application/json"
+	];
+	http = ifnull(queryResp.get("responseCode"),0).toLong();
+	if(http == 200)
+	{
+		queryBody = queryResp.get("responseText").toString().toMap();
+		if(queryBody.get("data") == null || queryBody.get("info") == null || queryBody.get("info").get("more_records") == true)
+		{
+			info "[Destination Sync] Incomplete contacts; no update.";
+			return;
+		}
+		for each  row in queryBody.get("data")
+		{
+			cid = "";
+			if(sourceType == "Warehouse" && row.get("Logistics") != null)
+			{
+				cid = ifnull(row.get("Logistics").get("id"),"").toString();
+			}
+			else if(sourceType == "Customer")
+			{
+				cid = ifnull(row.get("id"),"").toString();
+			}
+			if(cid.matches("^[0-9]{15,20}$") && !contactIds.contains(cid))
+			{
+				contactIds.add(cid);
+			}
+		}
+	}
+	else if(http != 204)
+	{
+		info "[Destination Sync] Contact relationship query failed: " + queryResp;
+		return;
+	}
+	oldContactId = "";
+	if(ship.get("Destination_Contact_Lookup") != null)
+	{
+		oldContactId = ifnull(ship.get("Destination_Contact_Lookup").get("id"),"").toString();
+	}
+	contactId = "";
+	if(contactIds.contains(oldContactId))
+	{
+		contactId = oldContactId;
+	}
+	else if(syncMode == "SOURCE" && contactIds.size() == 1)
+	{
+		contactId = contactIds.get(0);
+	}
+	destContact = "";
+	if(contactId != "")
+	{
+		contact = zoho.crm.getRecordById("Contacts",contactId.toLong());
+		if(contact == null || contact.get("id") == null)
+		{
+			info "[Destination Sync] Contact unavailable: " + contactId;
+			return;
+		}
+		// Recheck account membership on customer records.
+		if(sourceType == "Customer" && (contact.get("Account_Name") == null || ifnull(contact.get("Account_Name").get("id"),"").toString() != sourceId))
+		{
+			info "[Destination Sync] Contact company changed.";
+			return;
+		}
+		destContact = ifnull(contact.get("Full_Name"),"").toString().trim();
+		if(destContact == "")
+		{
+			destContact = (ifnull(contact.get("First_Name"),"").toString() + " " + ifnull(contact.get("Last_Name"),"").toString()).trim();
+		}
+		for each  api in {"Phone","Mobile","Other_Phone"}
+		{
+			phone = ifnull(contact.get(api),"").toString().trim();
+			if(phone != "")
+			{
+				destPhone = phone;
+				break;
+			}
+		}
+		for each  api in {"Email","Secondary_Email"}
+		{
+			email = ifnull(contact.get(api),"").toString().trim();
+			if(email != "")
+			{
+				destEmail = email;
+				break;
+			}
+		}
+	}
+	else if(oldContactId != "")
+	{
+		info "[Destination Sync] Unrelated contact cleared: " + oldContactId;
+	}
+	// Recheck source selection before writing to avoid replacing details for
+	// a different destination selected while the function was reading CRM.
+	latest = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(latest == null || latest.get("id") == null || ifnull(latest.get("Shipment_Type"),"").toString() != shipType)
+	{
+		info "[Destination Sync] Shipment changed; skipped.";
+		return;
+	}
+	lookupApi = "Destination_Warehouse";
+	if(sourceType == "Customer")
+	{
+		lookupApi = "Customer_Company";
+	}
+	latestRef = latest.get(lookupApi);
+	if(latestRef == null || ifnull(latestRef.get("id"),"").toString() != sourceId)
+	{
+		info "[Destination Sync] Lookup changed; skipped.";
+		return;
+	}
+	latestContactId = "";
+	if(latest.get("Destination_Contact_Lookup") != null)
+	{
+		latestContactId = ifnull(latest.get("Destination_Contact_Lookup").get("id"),"").toString();
+	}
+	if(latestContactId != oldContactId)
+	{
+		info "[Destination Sync] Contact selection changed; skipped.";
+		return;
+	}
+	patch = Map();
+	if(syncMode == "SOURCE")
+	{
+		patch.put("Delivery_Address",destAddress);
+		patch.put("Destination_Hours",destHours);
+		patch.put("Destination_Notes",destNotes);
+	}
+	patch.put("Destination_Phone",destPhone);
+	patch.put("Destination_Email",destEmail);
+	if(contactId == "")
+	{
+		patch.put("Destination_Contact_Lookup",null);
+	}
+	else
+	{
+		contactRef = Map();
+		contactRef.put("id",contactId);
+		patch.put("Destination_Contact_Lookup",contactRef);
+	}
+	// Do not leave an address or phone belonging to a prior warehouse.
+	for each  api in {"Delivery_Address","Destination_Hours","Destination_Phone","Destination_Email","Destination_Notes"}
+	{
+		if(patch.containKey(api) && ifnull(patch.get(api),"").toString() == "")
+		{
+			patch.put(api,null);
+		}
+	}
+	noTriggers = Map();
+	noTriggers.put("trigger",List());
+	saved = zoho.crm.updateRecord("Shipments",shipmentId.toLong(),patch,noTriggers);
+	if(saved == null || saved.get("id") == null && ifnull(saved.get("code"),"") != "SUCCESS")
+	{
+		info "[Destination Sync] Update failed: " + saved;
+		return;
+	}
+	info "[Destination Sync] SUCCESS " + shipmentId + " source=" + sourceId;
+}
+catch (e)
+{
+	info "[Destination Sync] ERROR " + e;
+}
+}
