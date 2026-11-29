@@ -1,0 +1,162 @@
+void automation.shipment_destination_sync(string shipmentId)
+{
+// Shipment Destination Sync v1.0.0 | 2026-11-29
+// Native Workflow on creation and destination lookup change.
+// Destination details remain editable; no workflow on ordinary address edits.
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$"))
+	{
+		return;
+	}
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(ship == null || ship.get("id") == null)
+	{
+		info "[Destination Sync] Shipment not found: " + shipmentId;
+		return;
+	}
+	shipType = ifnull(ship.get("Shipment_Type"),"").toString();
+	if(ifnull(ship.get("Destination_Type"),"").toString() == "Custom")
+	{
+		info "[Destination Sync] Custom destination preserved.";
+		return;
+	}
+	sourceType = "";
+	sourceModule = "";
+	sourceRef = null;
+	if(shipType == "Inbound" || shipType == "Dropship")
+	{
+		sourceType = "Warehouse";
+		sourceModule = "Logistics";
+		sourceRef = ship.get("Destination_Warehouse");
+	}
+	else if(shipType == "Outbound" || shipType == "Direct Shipment")
+	{
+		sourceType = "Customer";
+		sourceModule = "Accounts";
+		sourceRef = ship.get("Customer_Company");
+	}
+	if(sourceType == "" || sourceRef == null || sourceRef.get("id") == null)
+	{
+		info "[Destination Sync] No applicable destination selected. Existing details preserved.";
+		return;
+	}
+	sourceId = sourceRef.get("id").toString();
+	if(!sourceId.matches("^[0-9]{15,20}$"))
+	{
+		info "[Destination Sync] Invalid lookup ID.";
+		return;
+	}
+	source = zoho.crm.getRecordById(sourceModule,sourceId.toLong());
+	if(source == null || source.get("id") == null)
+	{
+		info "[Destination Sync] Destination record unavailable: " + sourceId;
+		return;
+	}
+	destName = "";
+	destAddress = "";
+	destHours = "";
+	destPhone = "";
+	destEmail = "";
+	destNotes = "";
+	addressFields = List();
+	if(sourceType == "Warehouse")
+	{
+		destName = ifnull(source.get("Name"),ifnull(sourceRef.get("name"),"")).toString().trim();
+		destAddress = ifnull(source.get("Address_Combined_Details"),"").toString().trim();
+		destHours = ifnull(source.get("Warehouse_Hours"),"").toString().trim();
+		destPhone = ifnull(source.get("Phone"),"").toString().trim();
+		destEmail = ifnull(source.get("Email"),"").toString().trim();
+		destNotes = ifnull(source.get("Comments"),"").toString().trim();
+		addressFields = {"Street","City","State","Zip_Code","Country"};
+	}
+	else
+	{
+		destName = ifnull(source.get("Shipping_warehouse_name"),"").toString().trim();
+		if(destName == "")
+		{
+			destName = ifnull(source.get("Account_Name"),ifnull(sourceRef.get("name"),"")).toString().trim();
+		}
+		destAddress = ifnull(source.get("Logistics_Address_Combined"),"").toString().trim();
+		destHours = ifnull(source.get("Account_Site"),"").toString().trim();
+		destPhone = ifnull(source.get("Warehouse_phone"),"").toString().trim();
+		if(destPhone == "")
+		{
+			destPhone = ifnull(source.get("Phone"),"").toString().trim();
+		}
+		destNotes = ifnull(source.get("Logistics_comments"),"").toString().trim();
+		if(ifnull(source.get("Shipping_address_the_same"),"") == "Yes" && ifnull(source.get("Shipping_Street"),"").toString().trim() == "")
+		{
+			addressFields = {"Billing_Street","Billing_City","Billing_State","Billing_Code","Billing_Country"};
+		}
+		else
+		{
+			addressFields = {"Shipping_Street","Shipping_City","Shipping_State","Shipping_Code","Shipping_Country"};
+		}
+	}
+	if(destAddress == "")
+	{
+		parts = List();
+		for each  api in addressFields
+		{
+			part = ifnull(source.get(api),"").toString().trim();
+			if(part != "")
+			{
+				parts.add(part);
+			}
+		}
+		destAddress = parts.toString(", ");
+	}
+	// Recheck source selection before writing to avoid replacing details for
+	// a different destination selected while the function was reading CRM.
+	latest = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(latest == null || latest.get("id") == null || ifnull(latest.get("Shipment_Type"),"").toString() != shipType || ifnull(latest.get("Destination_Type"),"").toString() == "Custom")
+	{
+		info "[Destination Sync] Shipment changed; skipped.";
+		return;
+	}
+	lookupApi = "Destination_Warehouse";
+	if(sourceType == "Customer")
+	{
+		lookupApi = "Customer_Company";
+	}
+	latestRef = latest.get(lookupApi);
+	if(latestRef == null || ifnull(latestRef.get("id"),"").toString() != sourceId)
+	{
+		info "[Destination Sync] Lookup changed; skipped.";
+		return;
+	}
+	patch = Map();
+	patch.put("Destination_Type",sourceType);
+	patch.put("Destination_Name",destName);
+	patch.put("Delivery_Address",destAddress);
+	patch.put("Destination_Hours",destHours);
+	patch.put("Destination_Phone",destPhone);
+	patch.put("Destination_Email",destEmail);
+	patch.put("Destination_Notes",destNotes);
+	// No verified receiving-contact field on Logistics or Accounts.
+	// Clear the previous destination's contact when the source is changed.
+	patch.put("Destination_Contact",null);
+	// Do not leave an address or phone belonging to a prior warehouse.
+	for each  api in {"Destination_Name","Delivery_Address","Destination_Hours","Destination_Phone","Destination_Email","Destination_Notes"}
+	{
+		if(ifnull(patch.get(api),"").toString() == "")
+		{
+			patch.put(api,null);
+		}
+	}
+	noTriggers = Map();
+	noTriggers.put("trigger",List());
+	saved = zoho.crm.updateRecord("Shipments",shipmentId.toLong(),patch,noTriggers);
+	if(saved == null || saved.get("id") == null && ifnull(saved.get("code"),"") != "SUCCESS")
+	{
+		info "[Destination Sync] Update failed: " + saved;
+		return;
+	}
+	info "[Destination Sync] SUCCESS " + shipmentId + " source=" + sourceId;
+}
+catch (e)
+{
+	info "[Destination Sync] ERROR " + e;
+}
+}
