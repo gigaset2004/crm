@@ -1,0 +1,5 @@
+void automation.shipment_destination_contact_sync(string shipmentId)
+{
+// Shipment Destination Contact Sync v1.0.0 | 2026-11-29
+automation.shipment_destination_apply(shipmentId,"CONTACT");
+}

@@ -1,0 +1,6 @@
+void automation.shipment_destination_sync(string shipmentId)
+{
+// Shipment Destination Sync v1.1.0 | 2026-11-29
+// Existing workflow entry point, retained.
+automation.shipment_destination_apply(shipmentId,"SOURCE");
+}
