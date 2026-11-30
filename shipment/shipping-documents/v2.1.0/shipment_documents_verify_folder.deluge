@@ -1,0 +1,86 @@
+string standalone.shipment_documents_verify_folder(string rootId, string folderId, string driveId)
+{
+// Folder path guard v2.0.0. No writes; only called after parent Shipment authorization.
+result = Map();
+result.put("status","error");
+result.put("message","Folder is outside the Shipment or restricted.");
+try 
+{
+	if(rootId == null || folderId == null || !rootId.matches("^[A-Za-z0-9_-]+$") || !folderId.matches("^[A-Za-z0-9_-]+$"))
+	{
+		return result.toString();
+	}
+	cursor = folderId;
+	seen = List();
+	breadcrumbs = List();
+	levels = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20};
+	for each  level in levels
+	{
+		if(cursor == rootId)
+		{
+			result.put("status","success");
+			result.put("breadcrumbs",breadcrumbs);
+			return result.toString();
+		}
+		if(seen.contains(cursor) || !cursor.matches("^[A-Za-z0-9_-]+$"))
+		{
+			return result.toString();
+		}
+		seen.add(cursor);
+		folder = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files/" + cursor + "?supportsAllDrives=true&fields=id,name,mimeType,driveId,parents,trashed,appProperties,inheritedPermissionsDisabled,capabilities(canAddChildren,canRename,canListChildren)"
+			type :GET
+			connection:"google_drive_shipment_metadata"
+		];
+		if(folder == null || folder.get("id") != cursor || folder.get("driveId") != driveId || folder.get("mimeType") != "application/vnd.google-apps.folder" || folder.get("trashed") == true || folder.get("parents") == null || folder.get("parents").size() != 1)
+		{
+			return result.toString();
+		}
+		if(folder.get("inheritedPermissionsDisabled") == true || folder.get("appProperties") != null && (folder.get("appProperties").get("crmPoId") != null || folder.get("appProperties").get("crmShipmentId") != null))
+		{
+			result.put("message","Protected PO, Shipment or limited-access folder. Open it directly in Google Drive.");
+			return result.toString();
+		}
+		// Also check the CRM authoritative PO folder field, even if private app properties are not visible.
+		urlValue = "https://drive.google.com/drive/folders/" + cursor;
+		queries = List();
+		queries.add("select id from Purchase_Orders where Folder = '" + urlValue + "' limit 1");
+		queries.add("select id from Shipments where Packing_Details_Folder = '" + urlValue + "' limit 1");
+		for each  queryText in queries
+		{
+			q = Map();
+			q.put("select_query",queryText);
+			response = invokeurl
+			[
+				url :"https://www.zohoapis.com/crm/v8/coql"
+				type :POST
+				parameters:q.toString()
+				detailed:true
+				connection:"zoho_crm_connection"
+				content-type:"application/json"
+			];
+			if(response == null || ifnull(response.get("responseCode"),0).toLong() != 204)
+			{
+				result.put("message","Folder is managed by CRM or its ownership could not be verified. Open it directly in Google Drive.");
+				return result.toString();
+			}
+		}
+		if(cursor == folderId)
+		{
+			result.put("folder",folder);
+		}
+		crumb = Map();
+		crumb.put("id",cursor);
+		crumb.put("name",folder.get("name"));
+		breadcrumbs.add(crumb);
+		cursor = folder.get("parents").get(0).toString();
+	}
+	result.put("message","Folder depth exceeds the supported verification limit.");
+}
+catch (e)
+{
+	info "[Shipment folder guard] " + e;
+}
+return result.toString();
+}
