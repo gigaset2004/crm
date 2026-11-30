@@ -1,0 +1,713 @@
+string standalone.shipment_shipping_documents(string shipmentId, string requestJson)
+{
+// Shipping Documents v2.1.0 | 2026-11-29
+// Nested folder navigation, folder creation, and verified in-Shipment moves.
+// Stable widget API contract 1.1.0; backend revision is reported separately.
+// Original drive.file connection verifies private ownership markers and uploads bytes.
+// Metadata connection lists all direct files and renames/trashes only verified direct children.
+out = Map();
+out.put("status","error");
+out.put("version","1.1.0");
+out.put("backendVersion","2.1.0");
+try 
+{
+	if(shipmentId == null || !shipmentId.matches("^[0-9]{15,20}$"))
+	{
+		out.put("message","Invalid Shipment ID.");
+		return out.toString();
+	}
+	req = ifnull(requestJson,"{}").toMap();
+	op = ifnull(req.get("operation"),"LIST").toString();
+	if(op != "LIST" && op != "UPLOAD" && op != "TRASH" && op != "RENAME" && op != "CREATE_FOLDER" && op != "MOVE" && op != "SET_ROLE")
+	{
+		out.put("message","Invalid operation.");
+		return out.toString();
+	}
+	ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+	if(ship == null || ship.get("id") == null || ship.get("Owner") == null)
+	{
+		out.put("message","Shipment not found.");
+		return out.toString();
+	}
+	callerId = ifnull(zoho.loginuserid,"").toString().toLowerCase();
+	ownerId = ifnull(ship.get("Owner").get("email"),"").toString().toLowerCase();
+	adminId = ifnull(zoho.adminuserid,"").toString().toLowerCase();
+	if(callerId == "" || callerId != ownerId && callerId != adminId)
+	{
+		out.put("message","Access restricted to the Shipment owner and CRM super administrator.");
+		return out.toString();
+	}
+	canEdit = false;
+	if(ship.get("$editable") != false && ship.get("Shipment_Status") == "Create Shipment")
+	{
+		canEdit = true;
+	}
+	out.put("canEdit",canEdit);
+	if(op != "LIST" && canEdit == false)
+	{
+		out.put("message","Documents can be changed during Create Shipment only.");
+		return out.toString();
+	}
+	folderUrl = ifnull(ship.get("Packing_Details_Folder"),"").toString().trim();
+	if(!folderUrl.startsWith("https://drive.google.com/drive/folders/"))
+	{
+		out.put("message","Shipment Google Drive folder is missing.");
+		return out.toString();
+	}
+	parentId = folderUrl.getSuffix("https://drive.google.com/drive/folders/").toList("?").get(0);
+	if(!parentId.matches("^[A-Za-z0-9_-]+$"))
+	{
+		out.put("message","Invalid Shipment folder ID.");
+		return out.toString();
+	}
+	driveId = "YOUR_SHARED_DRIVE_ID"; // Set to your verified Shipment Shared Drive ID before deployment.
+	target = invokeurl
+	[
+		url :"https://www.googleapis.com/drive/v3/files/" + parentId + "?supportsAllDrives=true&fields=id,driveId,mimeType,trashed,appProperties,inheritedPermissionsDisabled,capabilities(canAddChildren)"
+		type :GET
+		connection:"google_drive"
+	];
+	if(target == null)
+	{
+		out.put("message","Google Drive did not return Shipment folder metadata.");
+		return out.toString();
+	}
+	if(target.get("error") != null)
+	{
+		out.put("message","Google Drive folder lookup failed: " + ifnull(target.get("error").get("message"),"Unknown error").toString());
+		return out.toString();
+	}
+	if(target.get("id") != parentId || target.get("driveId") != driveId || target.get("mimeType") != "application/vnd.google-apps.folder" || target.get("trashed") == true)
+	{
+		out.put("message","Shipment folder ID, shared drive, type or trash state could not be verified.");
+		return out.toString();
+	}
+	markerId = "";
+	if(target.get("appProperties") != null)
+	{
+		markerId = ifnull(target.get("appProperties").get("crmShipmentId"),"").toString();
+	}
+	// Existing creation/Drive sync handles cloned CRM records. The widget can
+	// recover a copied URL only for New, only on LIST, and only after verifying
+	// that the original record still owns that exact folder.
+	if(markerId != shipmentId && markerId.matches("^[0-9]{15,20}$") && ship.get("Shipment_Status") == "New" && op == "LIST")
+	{
+		originalShipment = zoho.crm.getRecordById("Shipments",markerId.toLong());
+		if(originalShipment != null && originalShipment.get("id") != null && ifnull(originalShipment.get("Packing_Details_Folder"),"").toString().trim() == folderUrl)
+		{
+			automation.shipment_drive_sync(shipmentId);
+			ship = zoho.crm.getRecordById("Shipments",shipmentId.toLong());
+			if(ship == null || ship.get("id") == null)
+			{
+				out.put("message","Shipment could not be reloaded after folder synchronization.");
+				return out.toString();
+			}
+			newFolderUrl = ifnull(ship.get("Packing_Details_Folder"),"").toString().trim();
+			if(newFolderUrl == folderUrl || !newFolderUrl.startsWith("https://drive.google.com/drive/folders/"))
+			{
+				out.put("message","Copied folder link detected. A separate Shipment folder could not be confirmed. Check Shipment Drive Sync logs.");
+				return out.toString();
+			}
+			parentId = newFolderUrl.getSuffix("https://drive.google.com/drive/folders/").toList("?").get(0);
+			if(!parentId.matches("^[A-Za-z0-9_-]+$"))
+			{
+				out.put("message","Invalid replacement Shipment folder ID.");
+				return out.toString();
+			}
+			folderUrl = newFolderUrl;
+			target = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + parentId + "?supportsAllDrives=true&fields=id,driveId,mimeType,trashed,appProperties,inheritedPermissionsDisabled,capabilities(canAddChildren)"
+				type :GET
+				connection:"google_drive"
+			];
+			if(target == null || target.get("id") != parentId || target.get("driveId") != driveId || target.get("mimeType") != "application/vnd.google-apps.folder" || target.get("trashed") == true)
+			{
+				out.put("message","Replacement Shipment folder metadata could not be verified.");
+				return out.toString();
+			}
+		}
+	}
+	if(target.get("appProperties") == null || ifnull(target.get("appProperties").get("crmShipmentId"),"").toString() == "")
+	{
+		out.put("message","Shipment folder has no crmShipmentId marker. No ownership or permissions changed.");
+		return out.toString();
+	}
+	if(ifnull(target.get("appProperties").get("crmShipmentId"),"").toString() != shipmentId)
+	{
+		out.put("message","This Google Drive folder belongs to another Shipment. No ownership or permissions changed.");
+		return out.toString();
+	}
+	if(target.get("inheritedPermissionsDisabled") != true)
+	{
+		// Repair only a verified, editable Shipment during Create Shipment.
+		// Use the existing ACL synchronizer: preserve manual grants and verify owner access.
+		if(!canEdit)
+		{
+			out.put("message","Shipment folder limited access is not enabled. Ask an administrator to synchronize folder access.");
+			return out.toString();
+		}
+		access = standalone.drive_folder_access_sync("Shipments",shipmentId,"APPLY").toMap();
+		if(access.get("status") != "success" && access.get("status") != "partial")
+		{
+			out.put("message","Shipment folder access synchronization failed: " + ifnull(access.get("message"),"Unknown error").toString());
+			return out.toString();
+		}
+		target = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files/" + parentId + "?supportsAllDrives=true&fields=id,driveId,mimeType,trashed,appProperties,inheritedPermissionsDisabled,capabilities(canAddChildren)"
+			type :GET
+			connection:"google_drive"
+		];
+		if(target == null || target.get("id") != parentId || target.get("driveId") != driveId || target.get("mimeType") != "application/vnd.google-apps.folder" || target.get("trashed") == true || target.get("appProperties") == null || target.get("appProperties").get("crmShipmentId") != shipmentId || target.get("inheritedPermissionsDisabled") != true)
+		{
+			out.put("message","Shipment folder limited access could not be confirmed after synchronization.");
+			return out.toString();
+		}
+	}
+	// Old widget remains root-only. Every new folder path is checked on the server.
+	managerMode = ifnull(req.get("managerVersion"),"").toString() == "2.0.0";
+	docsId = parentId;
+	if(managerMode)
+	{
+		docsId = ifnull(req.get("folderId"),parentId).toString();
+		if(docsId == "")
+		{
+			docsId = parentId;
+		}
+	}
+	else if(op == "MOVE" || op == "CREATE_FOLDER" || op == "SET_ROLE")
+	{
+		out.put("message","Update the file manager widget first.");
+		return out.toString();
+	}
+	path = standalone.shipment_documents_verify_folder(parentId,docsId,driveId).toMap();
+	if(path.get("status") != "success")
+	{
+		out.put("message",ifnull(path.get("message"),"Folder path could not be verified."));
+		return out.toString();
+	}
+	docsFolder = target;
+	if(docsId != parentId)
+	{
+		docsFolder = path.get("folder");
+	}
+	out.put("folderUrl","https://drive.google.com/drive/folders/" + parentId);
+	out.put("documentsUrl","https://drive.google.com/drive/folders/" + docsId);
+	out.put("rootId",parentId);
+	out.put("folderId",docsId);
+	out.put("breadcrumbs",path.get("breadcrumbs"));
+	canAdd = docsFolder != null && docsFolder.get("capabilities") != null && docsFolder.get("capabilities").get("canAddChildren") == true && target.get("capabilities") != null && target.get("capabilities").get("canAddChildren") == true;
+	out.put("canAdd",canEdit && canAdd);
+	if(op == "CREATE_FOLDER")
+	{
+		if(!canAdd)
+		{
+			out.put("message","Folder creation permission is missing.");
+			return out.toString();
+		}
+		newName = ifnull(req.get("name"),"").toString().trim();
+		if(newName == "" || newName.length() > 200 || newName == "." || newName == "..")
+		{
+			out.put("message","Invalid folder name.");
+			return out.toString();
+		}
+		// Create with the limited drive.file connection in the verified root.
+		// The metadata connection then moves the new empty folder into a verified
+		// manually-created subfolder, if necessary.
+		meta = Map();
+		meta.put("name",newName);
+		meta.put("mimeType","application/vnd.google-apps.folder");
+		parents = List();
+		parents.add(parentId);
+		meta.put("parents",parents);
+		made = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name,parents,driveId,mimeType"
+			type :POST
+			parameters:meta.toString()
+			connection:"google_drive"
+			content-type:"application/json"
+		];
+		if(made == null || made.get("id") == null || made.get("driveId") != driveId || made.get("mimeType") != "application/vnd.google-apps.folder" || made.get("parents") == null || !made.get("parents").contains(parentId))
+		{
+			out.put("message","Folder creation could not be verified. Refresh the Shipment root.");
+			return out.toString();
+		}
+		newId = made.get("id").toString();
+		if(!newId.matches("^[A-Za-z0-9_-]+$"))
+		{
+			out.put("message","Invalid created folder ID.");
+			return out.toString();
+		}
+		out.put("fileId",newId);
+		if(docsId != parentId)
+		{
+			moveNew = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + newId + "?supportsAllDrives=true&addParents=" + docsId + "&removeParents=" + parentId + "&fields=id,parents,driveId"
+				type :PATCH
+				parameters:"{}"
+				connection:"google_drive_shipment_metadata"
+				content-type:"application/json"
+			];
+			if(moveNew == null || moveNew.get("id") != newId || moveNew.get("driveId") != driveId || moveNew.get("parents") == null || !moveNew.get("parents").contains(docsId))
+			{
+				out.put("message","Folder created in Shipment root, but moving it was not confirmed. Check the root before retrying.");
+				return out.toString();
+			}
+		}
+		out.put("status","success");
+		out.put("message","Folder created: " + newName);
+		return out.toString();
+	}
+	params = Map();
+	params.put("supportsAllDrives","true");
+	params.put("includeItemsFromAllDrives","true");
+	params.put("corpora","drive");
+	params.put("driveId",driveId);
+	params.put("pageSize","100");
+	if(op == "UPLOAD")
+	{
+		fileName = ifnull(req.get("name"),"").toString().trim();
+		mime = ifnull(req.get("mime"),"").toString();
+		base64 = ifnull(req.get("base64"),"").toString();
+		if(fileName == "" || fileName.length() > 200 || base64 == "" || base64.length() > 6990508)
+		{
+			out.put("message","Invalid filename or file exceeds 5 MiB.");
+			return out.toString();
+		}
+		allowed = {"application/pdf","image/png","image/jpeg","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"};
+		if(!allowed.contains(mime))
+		{
+			out.put("message","Unsupported file type.");
+			return out.toString();
+		}
+		fileData = zoho.encryption.base64DecodeToFile(base64,fileName);
+		fileSize = fileData.getFileSize().toLong();
+		if(fileSize <= 0 || fileSize > 5242880)
+		{
+			out.put("message","Invalid file size or file exceeds 5 MiB.");
+			return out.toString();
+		}
+	}
+	if(op == "UPLOAD")
+	{
+		if(!canAdd)
+		{
+			out.put("message","Upload permission is missing.");
+			return out.toString();
+		}
+		meta = Map();
+		meta.put("name",fileName);
+		meta.put("mimeType",mime);
+		meta.put("parents",{parentId});
+		meta.put("appProperties",{"crmShippingDocument":shipmentId,"uploadState":"pending"});
+		created = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,parents,driveId,appProperties"
+			type :POST
+			parameters:meta.toString()
+			connection:"google_drive"
+			content-type:"application/json"
+		];
+		if(created == null || created.get("id") == null || created.get("driveId") != driveId || created.get("parents") == null || !created.get("parents").contains(parentId) || created.get("appProperties") == null || created.get("appProperties").get("crmShippingDocument") != shipmentId)
+		{
+			out.put("message","File metadata creation could not be verified.");
+			return out.toString();
+		}
+		fileId = created.get("id").toString();
+		if(!fileId.matches("^[A-Za-z0-9_-]+$"))
+		{
+			out.put("message","Invalid uploaded file ID.");
+			return out.toString();
+		}
+		out.put("fileId",fileId);
+		upload = invokeurl
+		[
+			url :"https://www.googleapis.com/upload/drive/v3/files/" + fileId + "?uploadType=media&supportsAllDrives=true&fields=id,size,mimeType"
+			type :PATCH
+			parameters:fileData
+			connection:"google_drive"
+			content-type:"application/octet-stream"
+		];
+		if(upload == null || upload.get("id") != fileId || ifnull(upload.get("size"),"0").toLong() != fileSize)
+		{
+			out.put("message","Upload could not be verified. Review the incomplete document.");
+			return out.toString();
+		}
+		meta = Map();
+		meta.put("appProperties",{"crmShippingDocument":shipmentId,"uploadState":"ready"});
+		finalized = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,size,appProperties"
+			type :PATCH
+			parameters:meta.toString()
+			connection:"google_drive"
+			content-type:"application/json"
+		];
+		if(finalized == null || finalized.get("id") != fileId || ifnull(finalized.get("size"),"0").toLong() != fileSize || finalized.get("appProperties") == null || finalized.get("appProperties").get("uploadState") != "ready" || finalized.get("appProperties").get("crmShippingDocument") != shipmentId)
+		{
+			out.put("message","File uploaded but final verification failed. Refresh the list.");
+			return out.toString();
+		}
+		// Upload bytes via drive.file in root, then move into the verified folder.
+		if(docsId != parentId)
+		{
+			moveUploaded = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&addParents=" + docsId + "&removeParents=" + parentId + "&fields=id,parents,driveId"
+				type :PATCH
+				parameters:"{}"
+				connection:"google_drive_shipment_metadata"
+				content-type:"application/json"
+			];
+			if(moveUploaded == null || moveUploaded.get("id") != fileId || moveUploaded.get("driveId") != driveId || moveUploaded.get("parents") == null || !moveUploaded.get("parents").contains(docsId))
+			{
+				out.put("message","File uploaded in Shipment root, but moving it was not confirmed. Check the root before retrying.");
+				return out.toString();
+			}
+		}
+		out.put("status","success");
+		out.put("message","Uploaded: " + fileName);
+		return out.toString();
+	}
+	if(op == "TRASH" || op == "RENAME" || op == "MOVE" || op == "SET_ROLE")
+	{
+		fileId = ifnull(req.get("fileId"),"").toString();
+		if(!fileId.matches("^[A-Za-z0-9_-]+$"))
+		{
+			out.put("message","Invalid document ID.");
+			return out.toString();
+		}
+		fileMeta = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,name,parents,driveId,mimeType,trashed,appProperties,capabilities(canTrash,canRename,canMoveItemWithinDrive,canEdit)"
+			type :GET
+			connection:"google_drive_shipment_metadata"
+		];
+		if(fileMeta == null || fileMeta.get("id") != fileId || fileMeta.get("driveId") != driveId || fileMeta.get("parents") == null || fileMeta.get("parents").size() != 1 || !fileMeta.get("parents").contains(docsId) || fileMeta.get("mimeType") == "application/vnd.google-apps.shortcut" || fileMeta.get("trashed") == true || fileMeta.get("capabilities") == null)
+		{
+			out.put("message","File is outside this Shipment document folder or cannot be changed.");
+			return out.toString();
+		}
+		isFolder = fileMeta.get("mimeType") == "application/vnd.google-apps.folder";
+		if(isFolder)
+		{
+			if(!managerMode || op == "MOVE" || op == "SET_ROLE")
+			{
+				out.put("message","Moving folders is not supported.");
+				return out.toString();
+			}
+			guard = standalone.shipment_documents_verify_folder(parentId,fileId,driveId).toMap();
+			if(guard.get("status") != "success")
+			{
+				out.put("message",ifnull(guard.get("message"),"Protected folder."));
+				return out.toString();
+			}
+		}
+		// Classification is metadata, not a filename change or an email action.
+		if(op == "SET_ROLE")
+		{
+			role = ifnull(req.get("role"),"").toString();
+			allowedRoles = {"UNASSIGNED","BOL","SHIPPING_LABELS"};
+			if(isFolder || !allowedRoles.contains(role) || fileMeta.get("capabilities").get("canEdit") != true || fileMeta.get("appProperties") != null && fileMeta.get("appProperties").get("uploadState") == "pending")
+			{
+				out.put("message","Invalid document type or file cannot be classified.");
+				return out.toString();
+			}
+			roleProps = Map();
+			roleProps.put("crmDocumentRole",role);
+			rolePatch = Map();
+			rolePatch.put("appProperties",roleProps);
+			roleResponse = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,parents,driveId,appProperties"
+				type :PATCH
+				parameters:rolePatch.toString()
+				connection:"google_drive_shipment_metadata"
+				content-type:"application/json"
+			];
+			verifiedRole = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,parents,driveId,trashed,appProperties"
+				type :GET
+				connection:"google_drive_shipment_metadata"
+			];
+			if(verifiedRole == null || verifiedRole.get("id") != fileId || verifiedRole.get("driveId") != driveId || verifiedRole.get("trashed") == true || verifiedRole.get("parents") == null || verifiedRole.get("parents").size() != 1 || !verifiedRole.get("parents").contains(docsId) || verifiedRole.get("appProperties") == null || verifiedRole.get("appProperties").get("crmDocumentRole") != role)
+			{
+				info "[Shipping Documents SET_ROLE] " + roleResponse;
+				out.put("message","Google Drive did not confirm the document type. Refresh and try again.");
+				return out.toString();
+			}
+			out.put("status","success");
+			out.put("fileId",fileId);
+			out.put("role",role);
+			out.put("message","Document type saved.");
+			return out.toString();
+		}
+		if(op == "MOVE")
+		{
+			destinationId = ifnull(req.get("destinationId"),"").toString();
+			if(!destinationId.matches("^[A-Za-z0-9_-]+$") || destinationId == docsId)
+			{
+				out.put("message","Select a different destination folder.");
+				return out.toString();
+			}
+			destPath = standalone.shipment_documents_verify_folder(parentId,destinationId,driveId).toMap();
+			if(destPath.get("status") != "success")
+			{
+				out.put("message",ifnull(destPath.get("message"),"Invalid destination folder."));
+				return out.toString();
+			}
+			destFolder = target;
+			if(destinationId != parentId)
+			{
+				destFolder = destPath.get("folder");
+			}
+			if(destFolder == null || destFolder.get("capabilities") == null || destFolder.get("capabilities").get("canAddChildren") != true || fileMeta.get("capabilities").get("canMoveItemWithinDrive") != true)
+			{
+				out.put("message","Google Drive move permission is missing.");
+				return out.toString();
+			}
+			moveUrl = "https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&addParents=" + destinationId + "&removeParents=" + docsId + "&fields=id,parents,driveId";
+			moveResponse = invokeurl
+			[
+				url :moveUrl
+				type :PATCH
+				parameters:"{}"
+				detailed:true
+				connection:"google_drive_shipment_metadata"
+				content-type:"application/json"
+			];
+			// Verify actual current parent, even if the PATCH response omits fields.
+			verifyMove = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,parents,driveId,trashed"
+				type :GET
+				connection:"google_drive_shipment_metadata"
+			];
+			moveVerified = verifyMove != null && verifyMove.get("id") == fileId && verifyMove.get("driveId") == driveId && verifyMove.get("trashed") != true && verifyMove.get("parents") != null && verifyMove.get("parents").size() == 1 && verifyMove.get("parents").contains(destinationId);
+			moveHttp = ifnull(moveResponse.get("responseCode"),0).toLong();
+			info "[Shipping Documents MOVE] HTTP " + moveHttp + " response=" + moveResponse.get("responseText");
+			// Original connection is the proven PO move path. Retry only if Drive
+			// rejected the first request, the file still has its verified source
+			// parent, and the original connection can read this exact file.
+			if(!moveVerified && moveHttp == 403 && verifyMove != null && verifyMove.get("id") == fileId && verifyMove.get("driveId") == driveId && verifyMove.get("trashed") != true && verifyMove.get("parents") != null && verifyMove.get("parents").size() == 1 && verifyMove.get("parents").contains(docsId))
+			{
+				originalFile = invokeurl
+				[
+					url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,parents,driveId,trashed,capabilities(canMoveItemWithinDrive)"
+					type :GET
+					connection:"google_drive"
+				];
+				if(originalFile != null && originalFile.get("id") == fileId && originalFile.get("driveId") == driveId && originalFile.get("trashed") != true && originalFile.get("parents") != null && originalFile.get("parents").size() == 1 && originalFile.get("parents").contains(docsId) && originalFile.get("capabilities") != null && originalFile.get("capabilities").get("canMoveItemWithinDrive") == true)
+				{
+					moveResponse = invokeurl
+					[
+						url :moveUrl
+						type :PATCH
+						parameters:"{}"
+						detailed:true
+						connection:"google_drive"
+						content-type:"application/json"
+					];
+					moveHttp = ifnull(moveResponse.get("responseCode"),0).toLong();
+					info "[Shipping Documents MOVE retry] HTTP " + moveHttp + " response=" + moveResponse.get("responseText");
+					verifyMove = invokeurl
+					[
+						url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,parents,driveId,trashed"
+						type :GET
+						connection:"google_drive_shipment_metadata"
+					];
+					moveVerified = verifyMove != null && verifyMove.get("id") == fileId && verifyMove.get("driveId") == driveId && verifyMove.get("trashed") != true && verifyMove.get("parents") != null && verifyMove.get("parents").size() == 1 && verifyMove.get("parents").contains(destinationId);
+				}
+			}
+			if(!moveVerified)
+			{
+				reason = "Google Drive move HTTP " + moveHttp + ". Destination parent not confirmed.";
+				try 
+				{
+					moveError = ifnull(moveResponse.get("responseText"),"{}").toString().toMap();
+					if(moveError.get("error") != null)
+					{
+						reason = "Google Drive HTTP " + moveHttp + ": " + ifnull(moveError.get("error").get("message"),"Move rejected.").toString();
+					}
+				}
+				catch (parseError)
+				{
+					info "[Shipping Documents MOVE response] " + parseError;
+				}
+				out.put("message",reason);
+				return out.toString();
+			}
+			out.put("status","success");
+			out.put("fileId",fileId);
+			out.put("message","File moved.");
+			return out.toString();
+		}
+		if(op == "RENAME")
+		{
+			newName = ifnull(req.get("name"),"").toString().trim();
+			if(newName == "" || newName.length() > 200)
+			{
+				out.put("message","Invalid file name.");
+				return out.toString();
+			}
+			if(fileMeta.get("capabilities").get("canRename") != true)
+			{
+				out.put("message","Rename permission is missing.");
+				return out.toString();
+			}
+			renameMap = Map();
+			renameMap.put("name",newName);
+			renamed = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,name,parents,driveId"
+				type :PATCH
+				parameters:renameMap.toString()
+				connection:"google_drive_shipment_metadata"
+				content-type:"application/json"
+			];
+			if(renamed == null || renamed.get("id") != fileId || renamed.get("name") != newName || renamed.get("driveId") != driveId || renamed.get("parents") == null || !renamed.get("parents").contains(docsId))
+			{
+				out.put("message","Google Drive rename could not be verified.");
+				return out.toString();
+			}
+			out.put("status","success");
+			out.put("message","Renamed: " + newName);
+			out.put("fileId",fileId);
+			out.put("name",newName);
+			return out.toString();
+		}
+		if(fileMeta.get("capabilities").get("canTrash") != true)
+		{
+			out.put("message","Move to trash permission is missing.");
+			return out.toString();
+		}
+		if(isFolder)
+		{
+			// Never recursively trash folders. Only a verified empty normal folder.
+			emptyParams = Map();
+			emptyParams.put("q","'" + fileId + "' in parents and trashed = false");
+			emptyParams.put("fields","files(id),nextPageToken");
+			emptyParams.put("supportsAllDrives","true");
+			emptyParams.put("includeItemsFromAllDrives","true");
+			emptyParams.put("corpora","drive");
+			emptyParams.put("driveId",driveId);
+			emptyParams.put("pageSize","1");
+			children = invokeurl
+			[
+				url :"https://www.googleapis.com/drive/v3/files"
+				type :GET
+				parameters:emptyParams
+				connection:"google_drive_shipment_metadata"
+			];
+			if(children == null || children.get("files") == null || !children.get("files").isEmpty() || children.get("nextPageToken") != null)
+			{
+				out.put("message","Only empty non-protected folders can be moved to trash.");
+				return out.toString();
+			}
+		}
+		trashedFile = invokeurl
+		[
+			url :"https://www.googleapis.com/drive/v3/files/" + fileId + "?supportsAllDrives=true&fields=id,trashed"
+			type :PATCH
+			parameters:"{\"trashed\":true}"
+			connection:"google_drive_shipment_metadata"
+			content-type:"application/json"
+		];
+		if(trashedFile == null || trashedFile.get("id") != fileId || trashedFile.get("trashed") != true)
+		{
+			out.put("message","Move to trash could not be verified.");
+			return out.toString();
+		}
+		out.put("status","success");
+		out.put("message","Moved to Google Drive trash.");
+		return out.toString();
+	}
+	queryText = "'" + docsId + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.shortcut'";
+	if(!managerMode)
+	{
+		queryText = queryText + " and mimeType != 'application/vnd.google-apps.folder'";
+	}
+	params.put("q",queryText);
+	params.put("fields","nextPageToken,files(id,name,size,mimeType,modifiedTime,appProperties,inheritedPermissionsDisabled,capabilities(canTrash,canRename,canMoveItemWithinDrive,canListChildren,canEdit))");
+	params.put("orderBy","folder,name");
+	pageToken = ifnull(req.get("pageToken"),"").toString();
+	if(pageToken != "")
+	{
+		params.put("pageToken",pageToken);
+	}
+	listed = invokeurl
+	[
+		url :"https://www.googleapis.com/drive/v3/files"
+		type :GET
+		parameters:params
+		connection:"google_drive_shipment_metadata"
+	];
+	if(listed == null || listed.get("files") == null)
+	{
+		out.put("message","The documents page could not be read.");
+		return out.toString();
+	}
+	files = List();
+	for each  doc in listed.get("files")
+	{
+		row = Map();
+		row.put("id",doc.get("id"));
+		row.put("name",doc.get("name"));
+		row.put("size",ifnull(doc.get("size"),"0"));
+		row.put("modifiedTime",doc.get("modifiedTime"));
+		row.put("mimeType",doc.get("mimeType"));
+		row.put("canTrash",false);
+		if(doc.get("capabilities") != null && doc.get("capabilities").get("canTrash") == true)
+		{
+			row.put("canTrash",true);
+		}
+		row.put("canRename",false);
+		if(doc.get("capabilities") != null && doc.get("capabilities").get("canRename") == true)
+		{
+			row.put("canRename",true);
+		}
+		isFolder = doc.get("mimeType") == "application/vnd.google-apps.folder";
+		protectedFolder = isFolder && (doc.get("inheritedPermissionsDisabled") == true || doc.get("appProperties") != null && (doc.get("appProperties").get("crmPoId") != null || doc.get("appProperties").get("crmShipmentId") != null));
+		row.put("isFolder",isFolder);
+		row.put("protected",protectedFolder);
+		row.put("canBrowse",isFolder && !protectedFolder && doc.get("capabilities") != null && doc.get("capabilities").get("canListChildren") == true);
+		row.put("canMove",!isFolder && doc.get("capabilities") != null && doc.get("capabilities").get("canMoveItemWithinDrive") == true);
+		if(protectedFolder)
+		{
+			row.put("canRename",false);
+			row.put("canTrash",false);
+		}
+		row.put("incomplete",false);
+		if(doc.get("appProperties") != null && doc.get("appProperties").get("uploadState") == "pending")
+		{
+			row.put("incomplete",true);
+		}
+		role = "UNASSIGNED";
+		if(!isFolder && doc.get("appProperties") != null)
+		{
+			savedRole = ifnull(doc.get("appProperties").get("crmDocumentRole"),"UNASSIGNED").toString();
+			if(savedRole == "BOL" || savedRole == "SHIPPING_LABELS")
+			{
+				role = savedRole;
+			}
+		}
+		row.put("role",role);
+		row.put("canSetRole",!isFolder && !row.get("incomplete") && doc.get("capabilities") != null && doc.get("capabilities").get("canEdit") == true);
+		files.add(row);
+	}
+	out.put("files",files);
+	out.put("nextPageToken",ifnull(listed.get("nextPageToken"),""));
+	out.put("status","success");
+	out.put("message","Shipping Documents loaded.");
+}
+catch (e)
+{
+	out.put("message","Shipping Documents request failed. Check the function logs.");
+	info "[Shipping Documents v2.1.0] Error at Shipment " + shipmentId + ": " + e;
+}
+return out.toString();
+}
