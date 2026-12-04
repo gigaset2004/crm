@@ -86,8 +86,49 @@
     const fallback = hasCurrent ? '' : '<option selected value="' + escapeHtml(item.owner_id) + '">' + escapeHtml(shown) + '</option>';
     return '<div class="field-row crm-owner-row"><span class="field-label">Owner</span><div class="editable-field owner-editor"><select class="owner-select crm-order-owner" aria-label="Record owner" data-owner-id="' + escapeHtml(item.owner_id) + '">' + fallback + options + '</select><span class="edit-error" role="alert"></span></div></div>';
   }
+  function soRow(label, value, badge = false) {
+    const formatted = value === null || value === undefined || value === '' ? '—' : String(value);
+    const html = badge && formatted !== '—'
+      ? '<span class="badge crm-so-status">' + escapeHtml(formatted) + '</span>'
+      : escapeHtml(formatted);
+    return '<div class="crm-so-row"><span class="crm-so-label">' + escapeHtml(label) +
+      '</span><span class="crm-so-value">' + html + '</span></div>';
+  }
+  function salesOrderCard(item, link) {
+    const currentOwner = users.find(user => String(user.id) === String(item.owner_id));
+    const owner = currentOwner?.name || item.owner || '—';
+    const accounting = Array.isArray(item.accounting_records) ? item.accounting_records : [];
+    const accountingLinks = accounting.filter(record => /^\d{10,25}$/.test(String(record.id))).map(record => {
+      const accountUrl = 'https://crm.zoho.com/crm/minmaxdeals/tab/CustomModule19/' + encodeURIComponent(record.id);
+      return '<a href="' + escapeHtml(accountUrl) + '" target="_blank" rel="noopener noreferrer">' +
+        escapeHtml(record.name || 'Accounting record') + '</a>';
+    }).join('');
+    const accountingSection = accountingLinks
+      ? '<section class="crm-so-accounting"><span class="crm-so-section-label">Accounting record</span><div class="crm-so-accounting-links">' + accountingLinks + '</div></section>'
+      : item.accounting_lookup_error
+        ? '<div class="crm-so-accounting crm-so-accounting-error">Accounting records could not be loaded.</div>'
+        : '';
+    return '<article class="card crm-order-card crm-sales-order-card" data-order-id="' + escapeHtml(item.id) + '" data-order-module="' + escapeHtml(item.module) + '">' +
+      '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" target="_blank" rel="noopener noreferrer" href="' + escapeHtml(link) + '">' +
+        escapeHtml(item.name || item.id) + '</a></div>' +
+      '<div class="crm-so-detail-list">' +
+        soRow('Status',item.status,true) +
+        soRow('Accounting status',item.accounting_status,true) +
+        soRow('Logistics status',item.logistics_status,true) +
+        soRow('Created',item.created ? item.created.slice(0,10) : '—') +
+        (item.party ? soRow('Customer',item.party) : '') +
+        (item.total !== null && item.total !== undefined ? soRow('Total',formatMoney(item.total)) : '') +
+        (item.quantity !== null && item.quantity !== undefined ? soRow('Qty',item.quantity) : '') +
+        soRow('Owner',owner) +
+      '</div>' +
+      accountingSection +
+      '<div class="crm-order-actions create-actions" aria-label="Blueprint transitions"><span class="muted">Loading transitions…</span></div>' +
+      '<div class="crm-blueprint" hidden></div>' +
+    '</article>';
+  }
   function recordCard(item) {
     const link = 'https://crm.zoho.com/crm/minmaxdeals/tab/' + encodeURIComponent(item.crm_tab) + '/' + encodeURIComponent(item.id);
+    if (item.module === 'Sales_Orders') return salesOrderCard(item, link);
     const isShipment = item.module === 'Shipments';
     const color = shipmentTypeColors[item.type];
     const typeTag = isShipment && item.type ? '<span class="badge crm-shipment-type" style="' +
@@ -207,7 +248,7 @@
               const connect = $('connect');
               if (connect) { connect.hidden = false; connect.textContent = 'Reconnect Zoho'; }
             }
-            return (data.transitions || []).filter(t => t.available).sort((a,b) => (a.sequence ?? 9999) - (b.sequence ?? 9999));
+            return (data.transitions || []).filter(t => t.available || item.module === 'Sales_Orders').sort((a,b) => (a.sequence ?? 9999) - (b.sequence ?? 9999));
           })
           .catch(error => {blueprintCache.delete(key); throw error;});
         blueprintCache.set(key,pending);
@@ -218,6 +259,11 @@
         const color = safeColor(transition.color);
         const foreground = safeColor(transition.text_color) || readableColor(color);
         const style = color ? ' style="background:' + color + ';border-color:' + color + ';color:' + foreground + '"' : '';
+        if (!transition.available) {
+          const reason = transition.criteria_message || 'This transition is not available for the current Zoho Blueprint state.';
+          return '<button type="button" class="crm-transition-button crm-transition-unavailable" disabled title="' +
+            escapeHtml(reason) + '"' + style + '>' + escapeHtml(transition.name) + '</button>';
+        }
         const canInline = transition.mode === 'inline' && transition.supported;
         if (canInline) {
           return '<button type="button" class="crm-transition-button" data-blueprint-inline="' + escapeHtml(transition.id) +
@@ -228,6 +274,12 @@
           '" title="' + escapeHtml(transition.mode_reason || 'This transition requires Zoho CRM') + '" href="' + escapeHtml(recordUrl) +
           '" target="_blank" rel="noopener noreferrer"' + style + '>' + escapeHtml(transition.name) + '</a>';
       }).join('') : '<span class="muted">No available transitions</span>';
+      if (item.module === 'Sales_Orders' && transitions.some(t => !t.available)) {
+        const note = document.createElement('small');
+        note.className = 'crm-so-transition-hint';
+        note.textContent = 'Dimmed transitions are currently unavailable in Zoho CRM.';
+        footer.append(note);
+      }
     } catch (error) {
       if (conversation === targetConversation && card.isConnected) footer.innerHTML = '<span class="edit-error">Could not load transitions. Refresh the panel.</span>';
     }
