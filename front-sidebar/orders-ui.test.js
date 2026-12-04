@@ -34,3 +34,25 @@ test('Shipment current status and type share one badge row', () => {
   assert.match(ui,/statusTag \+ typeTag/);
   assert.doesNotMatch(ui,/crm-shipment-status/);
 });
+
+test('SO displays ordered status rows and read-only Owner', () => {
+  assert.match(ui,/if \(item\.module === 'Sales_Orders'\) return salesOrderCard\(item, link\)/);
+  const block = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function recordCard'));
+  assert.ok(block.indexOf("soRow('Status'") < block.indexOf("soRow('Accounting status'"));
+  assert.ok(block.indexOf("soRow('Accounting status'") < block.indexOf("soRow('Logistics status'"));
+  assert.ok(block.indexOf("soRow('Logistics status'") < block.indexOf("soRow('Created'"));
+  assert.match(block,/soRow\('Owner',owner\)/);
+  assert.doesNotMatch(block,/ownerRow\(item\)/);
+});
+test('SO linked Accounting records open their native named CRM records', () => {
+  assert.match(ui,/CustomModule19/);
+  assert.match(ui,/record\.name \|\| 'Accounting record'/);
+  assert.match(ui,/crm-so-accounting-links/);
+  assert.match(ui,/accounting_lookup_error/);
+});
+test('SO also shows unavailable transitions, but cannot trigger them', () => {
+  assert.match(ui,/t\.available \|\| item\.module === 'Sales_Orders'/);
+  assert.match(ui,/crm-transition-unavailable/);
+  assert.match(ui,/disabled title/);
+  assert.match(ui,/criteria_message/);
+});

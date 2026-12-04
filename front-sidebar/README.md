@@ -49,3 +49,14 @@ The pre-release SHA-256 manifest confirmed exact server parity for the five pree
 - Contact and Lead lookups now have independent error handling. A failure reading one module does not hide matches from the other, e.g. the Contacts record for Waheed Niazi. If both fail, the precise safe error is surfaced. Partial failures are reported as `module_warnings` for future display; the response retains any results successfully loaded.
 - Scope and token errors return a reconnect-required status instead of leaving a misleading green indicator.
 - Release uses existing Cloud Run SFTP publisher and publishes only `zoho.php` and `index.html`, leaving all JS and Front UI features intact. Build `6261d35d-47b7-4ba0-bd82-3c9c299699cb` and publish `2e47b48c-10ee-4ed4-9d1d-09c3f8f49220` succeeded. Live index shows Version 2.0.5, public health 200. User-authenticated in-Front retest remains necessary to establish that the specific OAuth session is healthy.
+
+
+## Version 2.0.6 — Sales Order card layout and Accounting links (2026-12-04)
+
+- SO heading uses the Information-style record link: compact blue, semi-bold, without a permanent underline.
+- SO fields use one left-aligned two-column grid. Status, Accounting status and Logistics status appear in that order above Created; empty statuses show a dash.
+- SO Owner is read-only; PO and Shipment owner editing remains unchanged.
+- SO Accounting records are discovered via a scoped COQL join on the validated `Accounting.Sales_Order` lookup and displayed by their true `Name`, linked to the CRM Accounting module (`CustomModule19`).
+- SO Blueprint shows all manual transitions in Zoho sequence. Only `criteria_matched=true` transitions are actionable; others are dimmed, disabled and explain availability on hover. For sample `SO-261203VDG-EOS`, only Cancel is currently permitted by Zoho Blueprint; the other options remain disabled.
+- SO-specific CSS does not change Information, PO or Shipment cards. Versioned script/CSS query parameters reduce stale iframe caching.
+- Node, PHP syntax, publisher unit tests passed in Cloud Build `c1de9f43-a66b-4941-abfe-af9a3b18b142`. No CRM record was modified by testing.
