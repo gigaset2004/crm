@@ -257,7 +257,13 @@ try {
     $ticket = cleanTicket(preg_replace('/^Bearer\s+/i', '', $header));
     $sessionPath = fileKey('session', $ticket); $session = readPrivate($sessionPath);
     if (($session['expires'] ?? 0) < time()) respond(['error'=>'Please connect to Zoho to view records.'], 401);
-    if ($action === 'status') respond(['connected'=>true]);
+    if ($action === 'status') {
+        freshSession($session,$sessionPath,$config);
+        // A saved session is not proof that Zoho still accepts its OAuth token.
+        // A 204 result for a nonexistent address is a successful permission check.
+        requestZoho($session['api_domain'].'/crm/v8/Contacts/search?'.http_build_query(['email'=>'front-sidebar-health-check@minmaxdeals.com','per_page'=>1]),null,$session['access_token']);
+        respond(['connected'=>true]);
+    }
     if ($action === 'participants') {
         try {respond(frontParticipants((string)($_GET['conversation_id']??''),($_GET['refresh']??'')==='1'));}
         catch(Throwable $error){respond(['error'=>'Could not load all Front conversation participants. Please refresh or check Front API access.'],502);}
@@ -569,7 +575,9 @@ respond(['ok'=>true,'id'=>(string)($entry['details']['id']??''),'module'=>$input
         try{$detail=requestZoho($session['api_domain'].'/crm/v8/'.$module.'/'.rawurlencode((string)$id),null,$session['access_token']);return $nicknameCache[$key]=(string)($detail['data'][0]['Nickname']??'');}
         catch(Throwable $e){if($e->getMessage()==='OAUTH_SCOPE_MISMATCH')$nicknameScopeMissing=true;else $nicknameUnavailable=true;return $nicknameCache[$key]='';}
     };
+    $lookupModuleErrors=[]; $lookupModuleSuccess=0;
     foreach (['Contacts','Leads'] as $module) {
+        try {
         $result = requestZoho($session['api_domain'].'/crm/v8/'.$module.'/search?'.http_build_query(($phone!==''?['phone'=>$phone]:['email'=>$email])+['per_page'=>200]), null, $session['access_token']);
         if (!empty($result['info']['more_records'])) throw new RuntimeException('too_many');
         foreach (($result['data'] ?? []) as $record) {
@@ -613,8 +621,22 @@ respond(['ok'=>true,'id'=>(string)($entry['details']['id']??''),'module'=>$input
         $records[] = ['id'=>$record['id'],'module'=>$module,'last_name'=>$record['Last_Name'] ?? '', 'first_name'=>$record['First_Name'] ?? '', 'mobile'=>$record['Mobile'] ?? '', 'phone'=>$record['Phone'] ?? '', 'email'=>$record['Email'] ?? '', 'type'=>$type,'title'=>$record['Title'] ?? '','lead_status'=>$record['Lead_Status'] ?? '', 'logistics_services'=>$record['Logistics_Services'] ?? null,'nicknames'=>$record['provider_nicknames'],'owner'=>$record['Owner']['name'] ?? '', 'owner_id'=>$record['Owner']['id'] ?? '', 'related'=>$related];
             $records[count($records)-1]['emails']=array_values(array_unique($recordEmails));
         }
+        $lookupModuleSuccess++;
+        } catch (Throwable $moduleError) {
+            // Preserve results from the other module. A failing Leads lookup must
+            // not hide a valid Contact, nor the reverse.
+            $lookupModuleErrors[$module]=$moduleError->getMessage();
+        }
     }
-    respond(['email'=>$email,'records'=>$records,'nickname_scope_missing'=>$nicknameScopeMissing,'nickname_unavailable'=>$nicknameUnavailable,'crm_base'=>'https://crm.zoho.com/crm/minmaxdeals/tab']);
+    if ($lookupModuleSuccess===0) {
+        $failure=in_array('OAUTH_SCOPE_MISMATCH',$lookupModuleErrors,true)
+            ? 'OAUTH_SCOPE_MISMATCH' : (in_array('reauthorize',$lookupModuleErrors,true) ? 'reauthorize' : (array_values($lookupModuleErrors)[0]??'response'));
+        throw new RuntimeException($failure);
+    }
+    $lookupWarnings=[];
+    foreach ($lookupModuleErrors as $module=>$reason)
+        $lookupWarnings[$module]=$reason==='OAUTH_SCOPE_MISMATCH'?'Reconnect Zoho to allow this module.':'The CRM module could not be checked.';
+    respond(['email'=>$email,'records'=>$records,'module_warnings'=>$lookupWarnings,'nickname_scope_missing'=>$nicknameScopeMissing,'nickname_unavailable'=>$nicknameUnavailable,'crm_base'=>'https://crm.zoho.com/crm/minmaxdeals/tab']);
 } catch (Throwable $e) {
     $code = $e->getMessage();
     $messages = [
@@ -630,7 +652,7 @@ respond(['ok'=>true,'id'=>(string)($entry['details']['id']??''),'module'=>$input
         'NO_PERMISSION'=>'Your Zoho user does not have permission for this module.',
     ];
     $safe = array_key_exists($code, $messages) || in_array($code,['reauthorize','INVALID_TOKEN','missing_access_token','response','too_many'],true) || preg_match('/^zoho_http_[0-9]{3}$/D',$code);
-    $expired = in_array($code,['reauthorize','INVALID_TOKEN'],true);
+    $expired = in_array($code,['reauthorize','INVALID_TOKEN','OAUTH_SCOPE_MISMATCH','NO_PERMISSION'],true);
     if ($action === 'callback') {
         try { writePrivate($storage.'/last-oauth-error.php',['diagnostic'=>$safe ? $code : 'internal_error','time'=>time()]); } catch (Throwable $ignored) {}
     }
