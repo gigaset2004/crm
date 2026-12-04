@@ -60,14 +60,11 @@ test('Only available transitions are rendered', () => {
   assert.match(ui,/filter\(t => t\.available\)/);
   assert.doesNotMatch(ui,/crm-transition-unavailable/);
 });
-test('Accounting status is a read-only label with a separate Pending Payment action', () => {
+test('Accounting status remains read-only with no direct API status updates', () => {
   const card = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
   assert.match(card,/soRow\('Status',status,true\)/);
-  assert.doesNotMatch(card,/ownerRow\(item\)/);
-  assert.match(card,/data-accounting-pending/);
-  assert.match(card,/Pending Payment/);
-  assert.match(ui,/target_status:'Pending'/);
-  assert.match(ui,/expected_status:originalStatus/);
+  assert.doesNotMatch(card,/data-accounting-pending|Pending Payment/);
+  assert.doesNotMatch(ui,/accounting_status_update/);
 });
 test('Zoho links for SO, PO, Shipment, Accounting and Blueprint use the same Front openUrl as Supplier', () => {
   assert.match(ui,/__minmaxOpenCrmUrl\(url.href\)/);
