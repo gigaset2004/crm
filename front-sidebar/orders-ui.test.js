@@ -37,7 +37,7 @@ test('Shipment current status and type share one badge row', () => {
 
 test('SO displays ordered status rows and read-only Owner', () => {
   assert.match(ui,/if \(item\.module === 'Sales_Orders'\) return salesOrderCard\(item, link\)/);
-  const block = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function recordCard'));
+  const block = ui.slice(ui.indexOf("'<div class=\"crm-so-detail-list\">'"),ui.indexOf('function recordCard'));
   assert.ok(block.indexOf("soRow('Created'") < block.indexOf("soRow('Owner',owner)"));
   assert.ok(block.indexOf("soRow('Owner',owner)") < block.indexOf("soRow('Status'"));
   assert.ok(block.indexOf("soRow('Status'") < block.indexOf("soRow('Accounting status'"));
