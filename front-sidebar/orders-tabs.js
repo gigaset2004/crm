@@ -6,6 +6,7 @@
   const groups = [
     ['information','Information',null],
     ['sales_orders','SO','Sales Orders'],
+    ['accounting','Accounting','Accounting'],
     ['purchase_orders','PO','Purchase Orders'],
     ['shipments','Shipment','Shipments']
   ];
@@ -97,32 +98,9 @@
   function salesOrderCard(item, link) {
     const currentOwner = users.find(user => String(user.id) === String(item.owner_id));
     const owner = currentOwner?.name || item.owner || '—';
-    const accounting = Array.isArray(item.accounting_records) ? item.accounting_records : [];
-    const accountingItems = accounting.filter(record => /^\d{10,25}$/.test(String(record.id))).map(record => {
-      const accountUrl = 'https://crm.zoho.com/crm/minmaxdeals/tab/CustomModule19/' + encodeURIComponent(record.id);
-      const currentStatus = String(record.status || '');
-      // The CRM picklist value is "Pending"; the clearer action label is "Pending Payment".
-      const paymentRelated = ['Paid','Deposit Paid','Partially Paid','Partially Received'].includes(currentStatus);
-      const pendingAction = currentStatus !== 'Pending' && !paymentRelated
-        ? '<button type="button" class="crm-accounting-pending" data-accounting-pending="' + escapeHtml(record.id) +
-          '" title="Set Accounting Request Status to Pending and run CRM workflows">Pending Payment</button>'
-        : '';
-      return '<div class="crm-so-accounting-item"><a href="' + escapeHtml(accountUrl) +
-        '" target="_blank" rel="noopener noreferrer">' + escapeHtml(record.name || 'Accounting') + '</a>' +
-        soRow('Status',currentStatus,true) +
-        (pendingAction ? '<div class="crm-so-accounting-actions">' + pendingAction +
-          '<span class="crm-accounting-action-error edit-error" role="alert"></span></div>' : '') +
-        '</div>';
-    }).join('');
-    const accountingSection = accountingItems
-      ? '<section class="crm-so-accounting"><h3 class="crm-so-section-label">Accounting</h3><div class="crm-so-accounting-links">' +
-          accountingItems + '</div></section>'
-      : item.accounting_lookup_error
-        ? '<div class="crm-so-accounting crm-so-accounting-error">Accounting data could not be loaded.</div>'
-        : '';
     return '<article class="card crm-order-card crm-sales-order-card" data-order-id="' + escapeHtml(item.id) +
       '" data-order-module="' + escapeHtml(item.module) + '">' +
-      '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" target="_blank" rel="noopener noreferrer" href="' +
+      '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" href="' +
         escapeHtml(link) + '">' + escapeHtml(item.name || item.id) + '</a></div>' +
       '<div class="crm-so-detail-list">' +
         soRow('Created',item.created ? item.created.slice(0,10) : '—') +
@@ -134,21 +112,47 @@
         soRow('Accounting status',item.accounting_status,true) +
         soRow('Logistics status',item.logistics_status,true) +
       '</div>' +
-      accountingSection +
       '<div class="crm-order-actions create-actions" aria-label="Blueprint transitions"><span class="muted">Loading transitions…</span></div>' +
       '<div class="crm-blueprint" hidden></div>' +
+    '</article>';
+  }
+  function accountingCard(item) {
+    const link = 'https://crm.zoho.com/crm/minmaxdeals/tab/CustomModule19/' + encodeURIComponent(item.id);
+    const soLink = /^\d{10,25}$/.test(String(item.sales_order_id||''))
+      ? 'https://crm.zoho.com/crm/minmaxdeals/tab/SalesOrders/' + encodeURIComponent(item.sales_order_id) : '';
+    const status = String(item.status || '');
+    const action = item.can_mark_pending && status !== 'Pending'
+      ? '<div class="crm-so-accounting-actions"><button type="button" class="crm-accounting-pending" data-accounting-pending="' +
+        escapeHtml(item.id) + '">Pending Payment</button><span class="crm-accounting-action-error edit-error" role="alert"></span></div>'
+      : '';
+    return '<article class="card crm-order-card crm-accounting-card" data-order-id="' + escapeHtml(item.id) +
+      '" data-order-module="Accounting">' +
+      '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" href="' + escapeHtml(link) + '">' +
+        escapeHtml(item.name || item.id) + '</a></div>' +
+      '<div class="crm-so-detail-list">' +
+        soRow('Status',status,true) +
+        (soLink ? '<div class="crm-so-row"><span class="crm-so-label">SO</span><span class="crm-so-value"><a href="' +
+          escapeHtml(soLink) + '">' + escapeHtml(item.sales_order_name || item.sales_order_id) + '</a></span></div>' : '') +
+        soRow('Created',item.created ? item.created.slice(0,10) : '—') +
+        soRow('Amount',formatMoney(item.amount)) +
+        soRow('Amount paid',formatMoney(item.amount_paid)) +
+        soRow('Due date',item.due_date ? item.due_date.slice(0,10) : '—') +
+        soRow('Owner',item.owner || '—') +
+      '</div>' +
+      action +
     '</article>';
   }
   function recordCard(item) {
     const link = 'https://crm.zoho.com/crm/minmaxdeals/tab/' + encodeURIComponent(item.crm_tab) + '/' + encodeURIComponent(item.id);
     if (item.module === 'Sales_Orders') return salesOrderCard(item, link);
+    if (item.module === 'Accounting') return accountingCard(item);
     const isShipment = item.module === 'Shipments';
     const color = shipmentTypeColors[item.type];
     const typeTag = isShipment && item.type ? '<span class="badge crm-shipment-type" style="' +
       (safeColor(color) ? 'background:' + color + ';color:' + readableColor(color) : '') + '">' + escapeHtml(item.type) + '</span>' : '';
     const statusTag = '<span class="badge badge-status">' + escapeHtml(item.status || '—') + '</span>';
     return '<article class="card crm-order-card" data-order-id="' + escapeHtml(item.id) + '" data-order-module="' + escapeHtml(item.module) + '">' +
-      '<div class="crm-order-card-title"><a target="_blank" rel="noopener noreferrer" href="' + escapeHtml(link) + '">' + escapeHtml(item.name || item.id) + '</a>' +
+      '<div class="crm-order-card-title"><a href="' + escapeHtml(link) + '">' + escapeHtml(item.name || item.id) + '</a>' +
       '<div class="crm-order-badges">' + statusTag + typeTag + '</div></div>' +
       line('Created',item.created ? item.created.slice(0,10) : '—') +
       (item.party ? line(item.module === 'Sales_Orders' ? 'Customer' : 'Supplier',item.party) : '') +
@@ -173,7 +177,7 @@
     }
     const rows = records[selected] || [];
     ordersPane.innerHTML = rows.length ? rows.map(recordCard).join('') : '<div class="empty">No linked records.</div>';
-    if (rows.length) for (const card of ordersPane.querySelectorAll('.crm-order-card')) void loadBlueprintButtons(card);
+    if (rows.length && selected !== 'accounting') for (const card of ordersPane.querySelectorAll('.crm-order-card')) void loadBlueprintButtons(card);
   }
   async function loadOrders(force = false) {
     const current = window.__minmaxFrontContext || {};
@@ -191,6 +195,17 @@
       const result = await api('conversation_records');
       if (generation !== loadId) return;
       records = result; errors = result.errors || {};
+      records.accounting = [];
+      if ((result.sales_orders || []).length) {
+        try {
+          const accountData = await api('conversation_accounting');
+          if (generation !== loadId) return;
+          records.accounting = Array.isArray(accountData.accounting) ? accountData.accounting : [];
+        } catch (accountError) {
+          if (generation !== loadId) return;
+          errors.accounting = /reconnect|scope|auth|permission/i.test(accountError.message) ? 'reconnect' : 'unavailable';
+        }
+      }
       if (!usersReady) {
         try {
           const roster = await api('users');
@@ -205,7 +220,7 @@
       }
     } catch (error) {
       if (generation !== loadId) return;
-      errors = {sales_orders:'unavailable',purchase_orders:'unavailable',shipments:'unavailable'};
+      errors = {sales_orders:'unavailable',accounting:'unavailable',purchase_orders:'unavailable',shipments:'unavailable'};
       // Do not hide a backend failure as "no records".
       ordersPane.dataset.loadError = error.message;
     } finally {
@@ -280,7 +295,7 @@
         const recordUrl = 'https://crm.zoho.com/crm/minmaxdeals/tab/' + encodeURIComponent(item.crm_tab) + '/' + encodeURIComponent(item.id);
         return '<a class="crm-transition-button" data-blueprint-link data-blueprint-name="' + escapeHtml(transition.name) +
           '" title="' + escapeHtml(transition.mode_reason || 'This transition requires Zoho CRM') + '" href="' + escapeHtml(recordUrl) +
-          '" target="_blank" rel="noopener noreferrer"' + style + '>' + escapeHtml(transition.name) + '</a>';
+          '"' + style + '>' + escapeHtml(transition.name) + '</a>';
       }).join('') : '<span class="muted">No available transitions</span>';
     } catch (error) {
       if (conversation === targetConversation && card.isConnected) footer.innerHTML = '<span class="edit-error">Could not load transitions. Refresh the panel.</span>';
@@ -294,11 +309,10 @@
     const accountingButton = event.target.closest('[data-accounting-pending]');
     if (accountingButton) {
       const card = accountingButton.closest('[data-order-id]');
-      const so = card ? findOrder(card) : null;
-      const accounting = so?.accounting_records?.find(record => String(record.id) === accountingButton.dataset.accountingPending);
-      if (!so || !accounting || so.module !== 'Sales_Orders') return;
+      const accounting = card ? findOrder(card) : null;
+      if (!accounting || accounting.module !== 'Accounting' || String(accounting.id)!==accountingButton.dataset.accountingPending) return;
       const originalStatus = String(accounting.status || '');
-      if (originalStatus === 'Pending') return;
+      if (originalStatus === 'Pending' || !accounting.can_mark_pending) return;
       const errorEl = accountingButton.parentElement.querySelector('.crm-accounting-action-error');
       const atConversation = conversation;
       accountingButton.disabled = true;
@@ -306,7 +320,7 @@
       if (errorEl) errorEl.textContent = '';
       try {
         const updated = await api('accounting_status_update',
-          {so_id:so.id,accounting_id:accounting.id},
+          {so_id:accounting.sales_order_id,accounting_id:accounting.id},
           {expected_status:originalStatus,target_status:'Pending'});
         if (conversation !== atConversation) return;
         accounting.status = updated.status;
@@ -342,18 +356,21 @@
       panel.querySelector('input:not([type="hidden"]),select,textarea')?.focus();
       return;
     }
-    const link = event.target.closest('a[data-blueprint-link]');
+    const link = event.target.closest('a[href]');
     if (!link) return;
-    // Native Zoho widgets and complex transitions must run in CRM.
+    // Match the existing Supplier/Contact behavior: Front SDK openUrl, not an
+    // iframe target=_blank popup. Covers SO, PO, Shipment, Accounting and Blueprint links.
+    const url = new URL(link.href);
+    if (url.origin !== 'https://crm.zoho.com' || !url.pathname.startsWith('/crm/minmaxdeals/tab/')) return;
     if (typeof window.__minmaxOpenCrmUrl === 'function') {
       event.preventDefault();
-      try { await window.__minmaxOpenCrmUrl(link.href); }
+      try { await window.__minmaxOpenCrmUrl(url.href); }
       catch {
-        const notice = link.closest('.crm-order-actions');
+        const notice = link.closest('.crm-order-card');
         if (notice) {
           const message = document.createElement('span');
           message.className = 'crm-open-warning';
-          message.textContent = 'Could not open CRM automatically. Use the record name link above.';
+          message.textContent = 'Front could not open Zoho CRM. Refresh the sidebar and retry.';
           notice.append(message);
         }
       }
