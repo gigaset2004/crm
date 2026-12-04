@@ -634,6 +634,9 @@ respond(['ok'=>true,'id'=>(string)($entry['details']['id']??''),'module'=>$input
         'network'=>'The server could not connect to Zoho.',
         'OAUTH_SCOPE_MISMATCH'=>'Zoho needs the requested CRM permissions. Reconnect and approve the access request.',
         'NO_PERMISSION'=>'Your Zoho user does not have permission for this module.',
+        'zoho_http_400'=>'Zoho rejected a CRM API request (HTTP 400). Reconnect Zoho and retry.',
+        'zoho_http_403'=>'Zoho denied access to CRM (HTTP 403). Reconnect Zoho or check permissions.',
+        'zoho_http_429'=>'Zoho API rate limit reached. Retry shortly.',
     ];
     $safe = array_key_exists($code, $messages) || in_array($code,['reauthorize','INVALID_TOKEN','missing_access_token','response','too_many'],true) || preg_match('/^zoho_http_[0-9]{3}$/D',$code);
     $expired = in_array($code,['reauthorize','INVALID_TOKEN','invalid_grant'],true);
