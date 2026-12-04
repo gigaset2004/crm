@@ -144,8 +144,6 @@ function frontOrderSummary(string $module, array $row): array {
         'status'=>(string)($row[$module==='Shipments'?'Shipment_Status':'Status']??''),
         'accounting_status'=>$module==='Sales_Orders'?(string)($row['Accounting_status']??''):'',
         'logistics_status'=>$module==='Sales_Orders'?(string)($row['Logistics_Status']??''):'',
-        'accounting_records'=>[],
-        'accounting_lookup_error'=>false,
         'type'=>(string)($row['Shipment_Type']??''),
         'created'=>(string)($row['Created_Time']??''),
         'total'=>$row['Grand_Total']??null,
@@ -154,6 +152,26 @@ function frontOrderSummary(string $module, array $row): array {
         'owner'=>is_array($owner)?(string)($owner['name']??''):'',
         'owner_id'=>is_array($owner)?(string)($owner['id']??''):'',
         'crm_tab'=>$module==='Sales_Orders'?'SalesOrders':($module==='Purchase_Orders'?'PurchaseOrders':'CustomModule11')
+    ];
+}
+
+function frontAccountingSummary(array $row): array {
+    $so=$row['Sales_Order']??[];
+    $owner=$row['Owner']??[];
+    return [
+        'id'=>(string)($row['id']??''),
+        'module'=>'Accounting',
+        'crm_tab'=>'CustomModule19',
+        'name'=>(string)($row['Name']??''),
+        'status'=>(string)($row['Request_Status']??''),
+        'sales_order_id'=>(string)(is_array($so)?($so['id']??''):''),
+        'sales_order_name'=>(string)(is_array($so)?($so['name']??''):''),
+        'owner'=>(string)(is_array($owner)?($owner['name']??''):''),
+        'amount'=>$row['Payment_Amount']??null,
+        'amount_paid'=>$row['Amount_Paid']??null,
+        'due_date'=>(string)($row['Payment_Due_Date']??''),
+        'created'=>(string)($row['Created_Time']??''),
+        'can_mark_pending'=>frontCanMarkAccountingPending($row)
     ];
 }
 function frontBlueprintFields(array $transition): array {
@@ -279,7 +297,7 @@ try {
     }
     freshSession($session,$sessionPath,$config);
 
-    if (in_array($action,['conversation_records','record_blueprint','blueprint_transition','record_owner_update','accounting_status_update'],true)) {
+    if (in_array($action,['conversation_records','conversation_accounting','record_blueprint','blueprint_transition','record_owner_update','accounting_status_update'],true)) {
         $conversation=frontConversationId((string)($_GET['conversation_id']??''));
         if ($action==='conversation_records') {
             if (($_SERVER['REQUEST_METHOD']??'GET')!=='GET') respond(['error'=>'GET required.'],405);
@@ -292,41 +310,6 @@ try {
                     $rows=requestZoho($session['api_domain'].'/crm/v8/coql',null,$session['access_token'],'POST',['select_query'=>$query]);
                     foreach (($rows['data']??[]) as $row) if (is_array($row) && frontRecordMatches($row,$conversation)) $output[$key][]=frontOrderSummary($module,$row);
                 } catch (Throwable $e) { $output['errors'][$key]=$e->getMessage()==='OAUTH_SCOPE_MISMATCH'?'reconnect':'unavailable'; }
-            }
-            if ($output['sales_orders']) {
-                $accountingBySO=[];
-                $soIds=[];
-                foreach ($output['sales_orders'] as $so) {
-                    $soId=(string)$so['id'];
-                    if (preg_match('/^[0-9]{10,25}$/D',$soId)) {
-                        $soIds[]=$soId;
-                        $accountingBySO[$soId]=[];
-                    }
-                }
-                try {
-                    foreach (array_chunk($soIds,50) as $chunk) {
-                        if (!$chunk) continue;
-                        $in=implode(',',array_map(fn($id)=>"'".$id."'",$chunk));
-                        $query="select id, Name, Request_Status, Sales_Order from Accounting where Sales_Order in (".$in.") limit 0, 200";
-                        $items=requestZoho($session['api_domain'].'/crm/v8/coql',null,$session['access_token'],'POST',['select_query'=>$query]);
-                        foreach (($items['data']??[]) as $item) {
-                            if (!is_array($item)) continue;
-                            $soId=(string)($item['Sales_Order']['id']??'');
-                            $accountingId=(string)($item['id']??'');
-                            if (!array_key_exists($soId,$accountingBySO) || !preg_match('/^[0-9]{10,25}$/D',$accountingId)) continue;
-                            $accountingBySO[$soId][]=[
-                                'id'=>$accountingId,
-                                'name'=>(string)($item['Name']??''),
-                                'status'=>(string)($item['Request_Status']??'')
-                            ];
-                        }
-                    }
-                    foreach ($output['sales_orders'] as &$so) $so['accounting_records']=$accountingBySO[(string)$so['id']]??[];
-                    unset($so);
-                } catch (Throwable $accountingError) {
-                    foreach ($output['sales_orders'] as &$so) $so['accounting_lookup_error']=true;
-                    unset($so);
-                }
             }
             try {
                 // Front_Conversation_ID is a textarea: standard Search 'contains' is rejected by Zoho.
@@ -355,6 +338,37 @@ try {
                 foreach ($found as $row)$output['shipments'][]=frontOrderSummary('Shipments',$row);
             } catch (Throwable $e) { $output['errors']['shipments']=$e->getMessage()==='OAUTH_SCOPE_MISMATCH'?'reconnect':'unavailable'; }
             respond($output);
+        }
+
+        if ($action==='conversation_accounting') {
+            if (($_SERVER['REQUEST_METHOD']??'GET')!=='GET') respond(['error'=>'GET required.'],405);
+            // Separate read endpoint anticipates future per-tab permissions. Today it
+            // uses the existing connected Zoho session; no role filtering is added.
+            $query="select id, Subject, Front_Conversation_ID from Sales_Orders where Front_Conversation_ID = '".$conversation."' limit 0, 100";
+            $linked=requestZoho($session['api_domain'].'/crm/v8/coql',null,$session['access_token'],'POST',['select_query'=>$query]);
+            $allowed=[];
+            foreach (($linked['data']??[]) as $so) {
+                $soId=(string)($so['id']??'');
+                if (is_array($so) && preg_match('/^[0-9]{10,25}$/D',$soId) && frontRecordMatches($so,$conversation))
+                    $allowed[$soId]=true;
+            }
+            if (!$allowed) respond(['accounting'=>[]]);
+            $records=[];
+            foreach (array_chunk(array_keys($allowed),50) as $ids) {
+                $in=implode(',',array_map(fn($id)=>"'".$id."'",$ids));
+                $query="select id, Name, Request_Status, Sales_Order, Payment_Amount, Amount_Paid, Payment_Due_Date, Owner, Created_Time from Accounting where Sales_Order in (".$in.") limit 0, 200";
+                $response=requestZoho($session['api_domain'].'/crm/v8/coql',null,$session['access_token'],'POST',['select_query'=>$query]);
+                foreach (($response['data']??[]) as $record) {
+                    if (!is_array($record)) continue;
+                    $id=(string)($record['id']??'');
+                    $soId=(string)($record['Sales_Order']['id']??'');
+                    if (!preg_match('/^[0-9]{10,25}$/D',$id) || !isset($allowed[$soId])) continue;
+                    $records[$id]=frontAccountingSummary($record);
+                }
+            }
+            $result=array_values($records);
+            usort($result,fn($a,$b)=>strcmp($b['created'],$a['created']));
+            respond(['accounting'=>$result]);
         }
         if ($action==='accounting_status_update') {
             // Only a deliberately narrow payment-pending action is supported.

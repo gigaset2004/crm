@@ -21,7 +21,7 @@ test('Blueprint uses inline forms for safe fields and CRM links for widgets', ()
   assert.match(ui,/transition\.mode === 'inline'/);
   assert.match(ui,/data-blueprint-submit/);
   assert.match(ui,/blueprint_transition/);
-  assert.match(ui,/__minmaxOpenCrmUrl\(link\.href\)/);
+  assert.match(ui,/__minmaxOpenCrmUrl\(url\.href\)/);
   assert.match(ui,/crm\.zoho\.com\/crm\/minmaxdeals\/tab\//);
   assert.match(ui,/data-blueprint-cancel/);
 });
@@ -45,23 +45,35 @@ test('SO displays ordered status rows and read-only Owner', () => {
   assert.match(block,/soRow\('Owner',owner\)/);
   assert.doesNotMatch(block,/ownerRow\(item\)/);
 });
-test('SO linked Accounting records open their native named CRM records', () => {
+test('Accounting lives on its own tab and is not embedded in SO', () => {
+  assert.match(ui,/\['accounting','Accounting','Accounting'\]/);
+  assert.match(ui,/if \(item\.module === 'Accounting'\) return accountingCard\(item\)/);
+  const so = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function accountingCard'));
+  assert.doesNotMatch(so,/accounting_records|crm-so-accounting|Pending Payment/);
+  assert.match(so,/soRow\('Accounting status'/);
+  assert.match(so,/soRow\('Logistics status'/);
+  assert.match(ui,/conversation_accounting/);
   assert.match(ui,/CustomModule19/);
-  assert.match(ui,/record\.name \|\| 'Accounting'/);
-  assert.match(ui,/crm-so-accounting-links/);
-  assert.match(ui,/accounting_lookup_error/);
+  assert.match(ui,/function accountingCard/);
 });
 test('Only available transitions are rendered', () => {
   assert.match(ui,/filter\(t => t\.available\)/);
   assert.doesNotMatch(ui,/crm-transition-unavailable/);
 });
-test('Accounting is a separate action section with exact pending value', () => {
-  assert.match(ui,/<h3 class="crm-so-section-label">Accounting<\/h3>/);
-  assert.match(ui,/data-accounting-pending/);
-  assert.match(ui,/Pending Payment/);
+test('Accounting status is a read-only label with a separate Pending Payment action', () => {
+  const card = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
+  assert.match(card,/soRow\('Status',status,true\)/);
+  assert.doesNotMatch(card,/ownerRow\(item\)/);
+  assert.match(card,/data-accounting-pending/);
+  assert.match(card,/Pending Payment/);
   assert.match(ui,/target_status:'Pending'/);
   assert.match(ui,/expected_status:originalStatus/);
-  assert.match(ui,/crm-so-accounting-item/);
+});
+test('Zoho links for SO, PO, Shipment, Accounting and Blueprint use the same Front openUrl as Supplier', () => {
+  assert.match(ui,/__minmaxOpenCrmUrl\(url.href\)/);
+  assert.match(ui,/const link = event.target.closest\('a\[href\]'\)/);
+  assert.doesNotMatch(ui,/target="_blank"/);
+  assert.match(ui,/blueprintCache\.clear\(\);/);
 });
 test('Sales Order owner remains read-only in its view', () => {
   const block = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function recordCard'));
