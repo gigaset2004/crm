@@ -116,6 +116,10 @@
       '<div class="crm-blueprint" hidden></div>' +
     '</article>';
   }
+  function accountingCreatedDate(value) {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return match ? match[2] + '/' + match[3] + '/' + match[1] : '—';
+  }
   function accountingCard(item) {
     const link = 'https://crm.zoho.com/crm/minmaxdeals/tab/CustomModule19/' + encodeURIComponent(item.id);
     const soLink = /^\d{10,25}$/.test(String(item.sales_order_id||''))
@@ -133,11 +137,9 @@
         soRow('Status',status,true) +
         (soLink ? '<div class="crm-so-row"><span class="crm-so-label">SO</span><span class="crm-so-value"><a href="' +
           escapeHtml(soLink) + '">' + escapeHtml(item.sales_order_name || item.sales_order_id) + '</a></span></div>' : '') +
-        soRow('Created',item.created ? item.created.slice(0,10) : '—') +
+        soRow('Created',accountingCreatedDate(item.created)) +
         soRow('Amount',formatMoney(item.amount)) +
         soRow('Amount paid',formatMoney(item.amount_paid)) +
-        soRow('Due date',item.due_date ? item.due_date.slice(0,10) : '—') +
-        soRow('Owner',item.owner || '—') +
       '</div>' +
       action +
     '</article>';

@@ -78,3 +78,10 @@ The pre-release SHA-256 manifest confirmed exact server parity for the five pree
 - Normal SO/PO/Shipment/Accounting record links and Blueprint links all use the same Front SDK `openUrl` flow as the Supplier and Contact links. Removed `target=_blank` within the sidebar iframe to avoid separate small popup windows. The host/browser ultimately determines which browser tab opens.
 - Verified SO-261203VDG-EOS remains Requested because Send deposit invoice and Send invoice transitions both target Requested; Ordered requires Accounting status Deposit paid or Paid. Both send transitions were reported available by Zoho record Blueprint at time of verification. If unavailable in Sidebar, metadata OAuth scope or Front session is a separate issue.
 - All Node, PHP and publisher tests passed in Cloud Build `44bf6b31-2280-4caf-b9a4-2e81d90e164d` pinned to commit `ab83bc0ad382af2adea68da0252848e66aca1c3f`. Production deployed via Cloud Run publisher in two stages (assets, then PHP/index) with successful executions `front-app-publisher-wt9ck` and `front-app-publisher-2gsdm`. Live public HTML/JS/CSS match GitHub; page shows Version 2.0.8 and backend health reports Zoho HTTP 200. No CRM records were modified for this release.
+
+## Version 2.0.9 — Accounting card field cleanup (2026-12-04)
+
+- Accounting cards no longer display Owner or Due date.
+- Accounting Created is rendered as MM/DD/YYYY (e.g. 2026-12-03 -> 12/03/2026) without converting a timezone-sensitive timestamp into a Date object. Invalid/missing input shows a dash.
+- SO, PO, Shipment, Accounting status, and Pending Payment workflow handling remain unchanged.
+- Node tests and publisher tests passed in Cloud Build `47c07b4b-083d-4381-b8e9-cf2b28d573c1`. Deployed only `app-2.0.1.js`, followed by `index.html` (2.0.9 cache-busting). Executions `front-app-publisher-tdscz`, `front-app-publisher-4xwm8` completed successfully. Live files were compared against GitHub and `zoho.php?action=health` returned Zoho HTTP 200. No CRM records were modified.
