@@ -82,8 +82,10 @@ test('Sales Order owner remains read-only in its view', () => {
 
 test('Accounting hides Owner/Due date and formats Created as MM/DD/YYYY', () => {
   const block = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
-  assert.doesNotMatch(block,/soRow\\('Owner'/);
-  assert.doesNotMatch(block,/soRow\\('Due date'/);
-  assert.match(block,/soRow\\('Created',accountingCreatedDate\\(item.created\\)\\)/);
-  assert.match(ui,/match\\(\\/\\^\\(\\\\d\\{4\\}\\)-\\(\\\\d\\{2\\}\\)-\\(\\\\d\\{2\\}\\)\\//);
+  assert.ok(!block.includes("soRow('Owner'"));
+  assert.ok(!block.includes("soRow('Due date'"));
+  assert.ok(block.includes("soRow('Created',accountingCreatedDate(item.created))"));
+  const dateCode = ui.slice(ui.indexOf('function accountingCreatedDate'),ui.indexOf('function accountingCard'));
+  assert.ok(dateCode.includes("match(/^(\\d{4})-(\\d{2})-(\\d{2})/)"));
+  assert.ok(dateCode.includes("match[2] + '/' + match[3] + '/' + match[1]"));
 });
