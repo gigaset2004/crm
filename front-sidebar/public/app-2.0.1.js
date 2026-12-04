@@ -103,7 +103,7 @@
       '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" href="' +
         escapeHtml(link) + '">' + escapeHtml(item.name || item.id) + '</a></div>' +
       '<div class="crm-so-detail-list">' +
-        soRow('Created',item.created ? item.created.slice(0,10) : '—') +
+        soRow('Created',formatCrmDateUS(item.created)) +
         (item.party ? soRow('Customer',item.party) : '') +
         (item.total !== null && item.total !== undefined ? soRow('Total',formatMoney(item.total)) : '') +
         (item.quantity !== null && item.quantity !== undefined ? soRow('Qty',item.quantity) : '') +
@@ -116,7 +116,7 @@
       '<div class="crm-blueprint" hidden></div>' +
     '</article>';
   }
-  function accountingCreatedDate(value) {
+  function formatCrmDateUS(value) {
     const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     return match ? match[2] + '/' + match[3] + '/' + match[1] : '—';
   }
@@ -133,7 +133,7 @@
         soRow('Status',status,true) +
         (soLink ? '<div class="crm-so-row"><span class="crm-so-label">SO</span><span class="crm-so-value"><a href="' +
           escapeHtml(soLink) + '">' + escapeHtml(item.sales_order_name || item.sales_order_id) + '</a></span></div>' : '') +
-        soRow('Created',accountingCreatedDate(item.created)) +
+        soRow('Created',formatCrmDateUS(item.created)) +
         soRow('Amount',formatMoney(item.amount)) +
         soRow('Amount paid',formatMoney(item.amount_paid)) +
       '</div>' +
