@@ -130,6 +130,11 @@ function frontRecordMatches(array $record, string $conversation): bool {
     $raw=(string)($record['Front_Conversation_ID']??'');
     return in_array($conversation, preg_split('/[\s,;]+/', trim($raw)) ?: [], true);
 }
+function frontCanMarkAccountingPending(array $accounting): bool {
+    $current=(string)($accounting['Request_Status']??'');
+    return (float)($accounting['Amount_Paid']??0)<=0
+        && !in_array($current,['Paid','Deposit Paid','Partially Paid','Partially Received'],true);
+}
 function frontOrderSummary(string $module, array $row): array {
     $owner=$row['Owner']??null;
     $company=$module==='Sales_Orders'?($row['Account_Name']??null):($row['Vendor_Name']??null);
@@ -376,8 +381,7 @@ try {
                 respond(['error'=>'Accounting record is not linked to this Sales Order.'],403);
             $current=(string)($accounting['Request_Status']??'');
             if ($current!==$expected) respond(['error'=>'Accounting status changed in CRM. Refresh the panel.'],409);
-            if ((float)($accounting['Amount_Paid']??0)>0 ||
-                in_array($current,['Paid','Deposit Paid','Partially Paid','Partially Received'],true))
+            if (!frontCanMarkAccountingPending($accounting))
                 respond(['error'=>'Payment recorded. Update status in Accounting CRM instead.'],409);
             if ($current===$target) respond(['ok'=>true,'status'=>$current,'no_change'=>true]);
             $headers=[];
