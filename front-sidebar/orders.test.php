@@ -61,4 +61,9 @@ check($soSummary['accounting_status']==='Deposit invoice sent','SO accounting st
 check($soSummary['logistics_status']==='','SO missing logistics status');
 check($soSummary['owner']==='Kristina Stetsenko','SO owner name');
 check($soSummary['accounting_records']===[],'SO accounting list empty before linked records query');
-echo "Order helper tests: 24 passed\n";
+check(frontCanMarkAccountingPending(['Request_Status'=>'Deposit invoice sent','Amount_Paid'=>0]),'pending allowed before payment');
+check(!frontCanMarkAccountingPending(['Request_Status'=>'Paid','Amount_Paid'=>0]),'paid status blocked');
+check(!frontCanMarkAccountingPending(['Request_Status'=>'Partially Paid','Amount_Paid'=>0]),'partial status blocked');
+check(!frontCanMarkAccountingPending(['Request_Status'=>'Deposit invoice sent','Amount_Paid'=>50]),'positive amount paid blocked');
+check(frontCanMarkAccountingPending(['Request_Status'=>'Pending','Amount_Paid'=>0]),'pending idempotency safe');
+echo "Order helper tests: 29 passed\n";
