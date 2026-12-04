@@ -60,10 +60,15 @@ $soSummary=frontOrderSummary('Sales_Orders',[
 check($soSummary['accounting_status']==='Deposit invoice sent','SO accounting status');
 check($soSummary['logistics_status']==='','SO missing logistics status');
 check($soSummary['owner']==='Kristina Stetsenko','SO owner name');
-check($soSummary['accounting_records']===[],'SO accounting list empty before linked records query');
+check(!array_key_exists('accounting_records',$soSummary),'SO contains only statuses, not Accounting details');
+$acct=frontAccountingSummary(['id'=>'4888374000134958161','Name'=>'Receive Deposit - SO-261203VDG-EOS','Request_Status'=>'Pending','Sales_Order'=>['id'=>'4888374000135010048','name'=>'SO-261203VDG-EOS'],'Payment_Amount'=>8777.4,'Amount_Paid'=>0,'Payment_Due_Date'=>'2026-12-08']);
+check($acct['module']==='Accounting'&&$acct['crm_tab']==='CustomModule19','Account module routes correctly');
+check($acct['sales_order_id']==='4888374000135010048','Account record retains SO linkage');
+check($acct['status']==='Pending','Accounting status retained');
+check($acct['can_mark_pending']===true,'Accounting Pending permission computed from paid amount');
 check(frontCanMarkAccountingPending(['Request_Status'=>'Deposit invoice sent','Amount_Paid'=>0]),'pending allowed before payment');
 check(!frontCanMarkAccountingPending(['Request_Status'=>'Paid','Amount_Paid'=>0]),'paid status blocked');
 check(!frontCanMarkAccountingPending(['Request_Status'=>'Partially Paid','Amount_Paid'=>0]),'partial status blocked');
 check(!frontCanMarkAccountingPending(['Request_Status'=>'Deposit invoice sent','Amount_Paid'=>50]),'positive amount paid blocked');
 check(frontCanMarkAccountingPending(['Request_Status'=>'Pending','Amount_Paid'=>0]),'pending idempotency safe');
-echo "Order helper tests: 29 passed\n";
+echo "Order helper tests: 33 passed\n";
