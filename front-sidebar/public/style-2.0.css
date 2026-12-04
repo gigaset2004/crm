@@ -77,3 +77,58 @@
 .crm-sales-order-card .crm-transition-unavailable:hover{filter:saturate(.5)}
 .crm-sales-order-card .crm-so-transition-hint{display:block;width:100%;font-size:9px;line-height:1.45;color:#8b94a3;margin-top:3px}
 @media (max-width:350px){.crm-sales-order-card .crm-so-row{grid-template-columns:97px minmax(0,1fr);column-gap:7px}}
+
+/* 2.0.7: SO statuses follow Owner; Accounting is a clearly separated action area. */
+.crm-sales-order-card .crm-so-detail-list{margin-bottom:13px}
+.crm-sales-order-card .crm-so-accounting{
+  border-top:2px solid #c2ccd9;
+  margin:15px 0 0;
+  padding:12px 0 4px;
+}
+.crm-sales-order-card .crm-so-section-label{
+  display:block;
+  margin:0 0 10px;
+  font-size:12px;
+  line-height:1.35;
+  font-weight:700;
+  color:#34415a;
+}
+.crm-sales-order-card .crm-so-accounting-links{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.crm-sales-order-card .crm-so-accounting-item{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:6px;
+}
+.crm-sales-order-card .crm-so-accounting-item>a{
+  font-weight:600;
+  font-size:11px;
+  margin-bottom:1px;
+}
+.crm-sales-order-card .crm-so-accounting-actions{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  margin:3px 0 0 120px;
+  align-items:flex-start;
+}
+.crm-sales-order-card .crm-accounting-pending{
+  display:inline-flex;
+  padding:5px 9px;
+  border:1px solid #5d4ffb;
+  border-radius:6px;
+  background:#5d4ffb;
+  color:#fff;
+  font-size:10px;
+  line-height:1.4;
+  font-weight:600;
+  cursor:pointer;
+}
+.crm-sales-order-card .crm-accounting-pending:hover{background:#4638d5;color:#fff}
+.crm-sales-order-card .crm-accounting-pending:disabled{opacity:.55;cursor:wait}
+.crm-sales-order-card .crm-accounting-action-error{font-size:10px;line-height:1.4}
+@media(max-width:350px){.crm-sales-order-card .crm-so-accounting-actions{margin-left:104px}}
