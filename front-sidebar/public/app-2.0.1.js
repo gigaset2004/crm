@@ -303,6 +303,7 @@
   }
   navigation.addEventListener('click',event => {
     const button = event.target.closest('[data-crm-tab]');if (!button) return;
+    if (selected !== button.dataset.crmTab) blueprintCache.clear();
     selected = button.dataset.crmTab;render();
   });
   ordersPane.addEventListener('click', async event => {
