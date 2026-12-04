@@ -130,6 +130,11 @@ function frontRecordMatches(array $record, string $conversation): bool {
     $raw=(string)($record['Front_Conversation_ID']??'');
     return in_array($conversation, preg_split('/[\s,;]+/', trim($raw)) ?: [], true);
 }
+function frontCanMarkAccountingPending(array $accounting): bool {
+    $current=(string)($accounting['Request_Status']??'');
+    return (float)($accounting['Amount_Paid']??0)<=0
+        && !in_array($current,['Paid','Deposit Paid','Partially Paid','Partially Received'],true);
+}
 function frontOrderSummary(string $module, array $row): array {
     $owner=$row['Owner']??null;
     $company=$module==='Sales_Orders'?($row['Account_Name']??null):($row['Vendor_Name']??null);
@@ -274,7 +279,7 @@ try {
     }
     freshSession($session,$sessionPath,$config);
 
-    if (in_array($action,['conversation_records','record_blueprint','blueprint_transition','record_owner_update'],true)) {
+    if (in_array($action,['conversation_records','record_blueprint','blueprint_transition','record_owner_update','accounting_status_update'],true)) {
         $conversation=frontConversationId((string)($_GET['conversation_id']??''));
         if ($action==='conversation_records') {
             if (($_SERVER['REQUEST_METHOD']??'GET')!=='GET') respond(['error'=>'GET required.'],405);
@@ -351,6 +356,51 @@ try {
             } catch (Throwable $e) { $output['errors']['shipments']=$e->getMessage()==='OAUTH_SCOPE_MISMATCH'?'reconnect':'unavailable'; }
             respond($output);
         }
+        if ($action==='accounting_status_update') {
+            // Only a deliberately narrow payment-pending action is supported.
+            // Accounting is a CRM picklist, not a Blueprint-managed record.
+            if (($_SERVER['REQUEST_METHOD']??'')!=='POST') respond(['error'=>'POST required.'],405);
+            $input=json_decode((string)file_get_contents('php://input'),true);
+            if (!is_array($input)) respond(['error'=>'Invalid Accounting request.'],400);
+            $soId=(string)($_GET['so_id']??'');
+            $accountingId=(string)($_GET['accounting_id']??'');
+            $expected=(string)($input['expected_status']??'');
+            $target=(string)($input['target_status']??'');
+            if (!preg_match('/^[0-9]{10,25}$/D',$soId) || !preg_match('/^[0-9]{10,25}$/D',$accountingId) ||
+                $expected==='' || strlen($expected)>120 || $target!=='Pending')
+                respond(['error'=>'Unsupported Accounting status request.'],400);
+            $soUrl=$session['api_domain'].'/crm/v8/Sales_Orders/'.$soId;
+            $soResponse=requestZoho($soUrl,null,$session['access_token']);
+            $so=$soResponse['data'][0]??null;
+            if (!is_array($so) || !frontRecordMatches($so,$conversation))
+                respond(['error'=>'Sales Order does not belong to this Front conversation.'],403);
+            $accountingUrl=$session['api_domain'].'/crm/v8/Accounting/'.$accountingId;
+            $accountingResponse=requestZoho($accountingUrl,null,$session['access_token']);
+            $accounting=$accountingResponse['data'][0]??null;
+            if (!is_array($accounting) || (string)($accounting['Sales_Order']['id']??'')!==$soId)
+                respond(['error'=>'Accounting record is not linked to this Sales Order.'],403);
+            $current=(string)($accounting['Request_Status']??'');
+            if ($current!==$expected) respond(['error'=>'Accounting status changed in CRM. Refresh the panel.'],409);
+            if (!frontCanMarkAccountingPending($accounting))
+                respond(['error'=>'Payment recorded. Update status in Accounting CRM instead.'],409);
+            if ($current===$target) respond(['ok'=>true,'status'=>$current,'no_change'=>true]);
+            $headers=[];
+            $modified=(string)($accounting['Modified_Time']??'');
+            if ($modified!=='') $headers[]='If-Unmodified-Since: '.$modified;
+            // An explicit workflow trigger executes configured Accounting workflow
+            // rules, including Sales Order invoicing, Front tag sync, and delay logic.
+            $update=requestZoho($accountingUrl,null,$session['access_token'],'PUT',[
+                'data'=>[['id'=>$accountingId,'Request_Status'=>$target]],
+                'trigger'=>['workflow'],
+                'apply_feature_execution'=>[['name'=>'criteria_validation_rule']]
+            ],$headers);
+            if (($update['data'][0]['status']??'')!=='success')
+                respond(['error'=>'Zoho did not confirm the Accounting update.'],502);
+            $verified=requestZoho($accountingUrl,null,$session['access_token']);
+            $saved=(string)($verified['data'][0]['Request_Status']??'');
+            if ($saved!==$target) respond(['error'=>'Zoho update returned success but Accounting status differs. Refresh the panel.'],409);
+            respond(['ok'=>true,'status'=>$saved,'workflow_requested'=>true]);
+        }
         $module=frontOrderModule((string)($_GET['module']??''));
         $id=(string)($_GET['id']??'');
         if (!preg_match('/^[0-9]{10,25}$/D',$id)) respond(['error'=>'Invalid CRM record ID.'],400);
@@ -359,6 +409,7 @@ try {
         $record=$detail['data'][0]??null;
         if (!is_array($record) || !frontRecordMatches($record,$conversation)) respond(['error'=>'CRM record is not linked to this conversation.'],403);
         if ($action==='record_owner_update') {
+            if ($module==='Sales_Orders') respond(['error'=>'Sales Order Owner must be changed in Zoho CRM.'],403);
             if (($_SERVER['REQUEST_METHOD']??'')!=='POST') respond(['error'=>'POST required.'],405);
             $input=json_decode((string)file_get_contents('php://input'),true);
             if (!is_array($input)) respond(['error'=>'Invalid owner selection.'],400);

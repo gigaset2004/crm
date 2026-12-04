@@ -98,28 +98,41 @@
     const currentOwner = users.find(user => String(user.id) === String(item.owner_id));
     const owner = currentOwner?.name || item.owner || '—';
     const accounting = Array.isArray(item.accounting_records) ? item.accounting_records : [];
-    const accountingLinks = accounting.filter(record => /^\d{10,25}$/.test(String(record.id))).map(record => {
+    const accountingItems = accounting.filter(record => /^\d{10,25}$/.test(String(record.id))).map(record => {
       const accountUrl = 'https://crm.zoho.com/crm/minmaxdeals/tab/CustomModule19/' + encodeURIComponent(record.id);
-      return '<a href="' + escapeHtml(accountUrl) + '" target="_blank" rel="noopener noreferrer">' +
-        escapeHtml(record.name || 'Accounting record') + '</a>';
-    }).join('');
-    const accountingSection = accountingLinks
-      ? '<section class="crm-so-accounting"><span class="crm-so-section-label">Accounting record</span><div class="crm-so-accounting-links">' + accountingLinks + '</div></section>'
-      : item.accounting_lookup_error
-        ? '<div class="crm-so-accounting crm-so-accounting-error">Accounting records could not be loaded.</div>'
+      const currentStatus = String(record.status || '');
+      // The CRM picklist value is "Pending"; the clearer action label is "Pending Payment".
+      const paymentRelated = ['Paid','Deposit Paid','Partially Paid','Partially Received'].includes(currentStatus);
+      const pendingAction = currentStatus !== 'Pending' && !paymentRelated
+        ? '<button type="button" class="crm-accounting-pending" data-accounting-pending="' + escapeHtml(record.id) +
+          '" title="Set Accounting Request Status to Pending and run CRM workflows">Pending Payment</button>'
         : '';
-    return '<article class="card crm-order-card crm-sales-order-card" data-order-id="' + escapeHtml(item.id) + '" data-order-module="' + escapeHtml(item.module) + '">' +
-      '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" target="_blank" rel="noopener noreferrer" href="' + escapeHtml(link) + '">' +
-        escapeHtml(item.name || item.id) + '</a></div>' +
+      return '<div class="crm-so-accounting-item"><a href="' + escapeHtml(accountUrl) +
+        '" target="_blank" rel="noopener noreferrer">' + escapeHtml(record.name || 'Accounting') + '</a>' +
+        soRow('Status',currentStatus,true) +
+        (pendingAction ? '<div class="crm-so-accounting-actions">' + pendingAction +
+          '<span class="crm-accounting-action-error edit-error" role="alert"></span></div>' : '') +
+        '</div>';
+    }).join('');
+    const accountingSection = accountingItems
+      ? '<section class="crm-so-accounting"><h3 class="crm-so-section-label">Accounting</h3><div class="crm-so-accounting-links">' +
+          accountingItems + '</div></section>'
+      : item.accounting_lookup_error
+        ? '<div class="crm-so-accounting crm-so-accounting-error">Accounting data could not be loaded.</div>'
+        : '';
+    return '<article class="card crm-order-card crm-sales-order-card" data-order-id="' + escapeHtml(item.id) +
+      '" data-order-module="' + escapeHtml(item.module) + '">' +
+      '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" target="_blank" rel="noopener noreferrer" href="' +
+        escapeHtml(link) + '">' + escapeHtml(item.name || item.id) + '</a></div>' +
       '<div class="crm-so-detail-list">' +
-        soRow('Status',item.status,true) +
-        soRow('Accounting status',item.accounting_status,true) +
-        soRow('Logistics status',item.logistics_status,true) +
         soRow('Created',item.created ? item.created.slice(0,10) : '—') +
         (item.party ? soRow('Customer',item.party) : '') +
         (item.total !== null && item.total !== undefined ? soRow('Total',formatMoney(item.total)) : '') +
         (item.quantity !== null && item.quantity !== undefined ? soRow('Qty',item.quantity) : '') +
         soRow('Owner',owner) +
+        soRow('Status',item.status,true) +
+        soRow('Accounting status',item.accounting_status,true) +
+        soRow('Logistics status',item.logistics_status,true) +
       '</div>' +
       accountingSection +
       '<div class="crm-order-actions create-actions" aria-label="Blueprint transitions"><span class="muted">Loading transitions…</span></div>' +
@@ -248,7 +261,7 @@
               const connect = $('connect');
               if (connect) { connect.hidden = false; connect.textContent = 'Reconnect Zoho'; }
             }
-            return (data.transitions || []).filter(t => t.available || item.module === 'Sales_Orders').sort((a,b) => (a.sequence ?? 9999) - (b.sequence ?? 9999));
+            return (data.transitions || []).filter(t => t.available).sort((a,b) => (a.sequence ?? 9999) - (b.sequence ?? 9999));
           })
           .catch(error => {blueprintCache.delete(key); throw error;});
         blueprintCache.set(key,pending);
@@ -259,11 +272,6 @@
         const color = safeColor(transition.color);
         const foreground = safeColor(transition.text_color) || readableColor(color);
         const style = color ? ' style="background:' + color + ';border-color:' + color + ';color:' + foreground + '"' : '';
-        if (!transition.available) {
-          const reason = transition.criteria_message || 'This transition is not available for the current Zoho Blueprint state.';
-          return '<button type="button" class="crm-transition-button crm-transition-unavailable" disabled title="' +
-            escapeHtml(reason) + '"' + style + '>' + escapeHtml(transition.name) + '</button>';
-        }
         const canInline = transition.mode === 'inline' && transition.supported;
         if (canInline) {
           return '<button type="button" class="crm-transition-button" data-blueprint-inline="' + escapeHtml(transition.id) +
@@ -274,12 +282,6 @@
           '" title="' + escapeHtml(transition.mode_reason || 'This transition requires Zoho CRM') + '" href="' + escapeHtml(recordUrl) +
           '" target="_blank" rel="noopener noreferrer"' + style + '>' + escapeHtml(transition.name) + '</a>';
       }).join('') : '<span class="muted">No available transitions</span>';
-      if (item.module === 'Sales_Orders' && transitions.some(t => !t.available)) {
-        const note = document.createElement('small');
-        note.className = 'crm-so-transition-hint';
-        note.textContent = 'Dimmed transitions are currently unavailable in Zoho CRM.';
-        footer.append(note);
-      }
     } catch (error) {
       if (conversation === targetConversation && card.isConnected) footer.innerHTML = '<span class="edit-error">Could not load transitions. Refresh the panel.</span>';
     }
@@ -289,6 +291,34 @@
     selected = button.dataset.crmTab;render();
   });
   ordersPane.addEventListener('click', async event => {
+    const accountingButton = event.target.closest('[data-accounting-pending]');
+    if (accountingButton) {
+      const card = accountingButton.closest('[data-order-id]');
+      const so = card ? findOrder(card) : null;
+      const accounting = so?.accounting_records?.find(record => String(record.id) === accountingButton.dataset.accountingPending);
+      if (!so || !accounting || so.module !== 'Sales_Orders') return;
+      const originalStatus = String(accounting.status || '');
+      if (originalStatus === 'Pending') return;
+      const errorEl = accountingButton.parentElement.querySelector('.crm-accounting-action-error');
+      const atConversation = conversation;
+      accountingButton.disabled = true;
+      accountingButton.textContent = 'Updating…';
+      if (errorEl) errorEl.textContent = '';
+      try {
+        const updated = await api('accounting_status_update',
+          {so_id:so.id,accounting_id:accounting.id},
+          {expected_status:originalStatus,target_status:'Pending'});
+        if (conversation !== atConversation) return;
+        accounting.status = updated.status;
+        await loadOrders(true);
+      } catch (error) {
+        if (conversation !== atConversation) return;
+        if (errorEl) errorEl.textContent = error.message;
+        accountingButton.textContent = 'Pending Payment';
+        accountingButton.disabled = false;
+      }
+      return;
+    }
     const cancel = event.target.closest('[data-blueprint-cancel]');
     if (cancel) {
       const panel = cancel.closest('.crm-blueprint');
