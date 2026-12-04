@@ -42,3 +42,10 @@ The pre-release SHA-256 manifest confirmed exact server parity for the five pree
 - Exactly `noreply@wise.com` is excluded (case-insensitive) in SDK participant collection, server historical-recipient filtering, CRM lookup, and creation. Other `@wise.com` senders remain eligible.
 - Validated via Cloud Build `2e2cdd39-ee54-4190-8e46-296f78302dcc` (Node/PHP/publisher tests), then deployed through the existing Cloud Run SFTP publisher in two stages (frontend, then PHP/index).
 - Live frontend matches the repository and displays Version 2.0.4. No Zoho data were changed. Historical participant caches expire on their existing 120-second schedule; reload the Front sidebar to see the new filters immediately.
+
+## Version 2.0.5 — CRM lookup and connection reliability (2026-12-04)
+
+- Found that `status` previously returned `connected:true` based only on a locally stored ticket, without refreshing/verifying the Zoho access token. Now `status` refreshes OAuth as required and checks an authenticated Contact search before displaying a green connection.
+- Contact and Lead lookups now have independent error handling. A failure reading one module does not hide matches from the other, e.g. the Contacts record for Waheed Niazi. If both fail, the precise safe error is surfaced. Partial failures are reported as `module_warnings` for future display; the response retains any results successfully loaded.
+- Scope and token errors return a reconnect-required status instead of leaving a misleading green indicator.
+- Release uses existing Cloud Run SFTP publisher and publishes only `zoho.php` and `index.html`, leaving all JS and Front UI features intact. Build `6261d35d-47b7-4ba0-bd82-3c9c299699cb` and publish `2e47b48c-10ee-4ed4-9d1d-09c3f8f49220` succeeded. Live index shows Version 2.0.5, public health 200. User-authenticated in-Front retest remains necessary to establish that the specific OAuth session is healthy.
