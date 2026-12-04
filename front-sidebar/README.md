@@ -93,3 +93,12 @@ The pre-release SHA-256 manifest confirmed exact server parity for the five pree
 - The `accounting_status_update` server endpoint now unconditionally rejects changes with HTTP 409 and no record update call. The misleading Pending Payment button and action handler have been removed from the sidebar.
 - The affected record has **not** been modified during remediation. Restoration of its Blueprint membership needs separate review of entry and transition side-effects; do not reset its status via another ordinary API update. Safe future implementation must retrieve and execute Zoho's *actual* record Blueprint transition when the record is in process, and fail closed otherwise.
 - Tests passed (Node, PHP syntax, publisher); existing Cloud Run publisher deployed updated JS, PHP, and index. Public page verified Version 2.0.10, JavaScript matched GitHub, health returned Zoho HTTP 200. No other order or customer records modified.
+
+
+## Version 2.1 — SO Created date format (2026-12-04)
+
+- SO `Created` now displays in `MM/DD/YYYY`, matching Accounting. For example, `2026-12-04T13:00:00-05:00` displays `12/04/2026`. It uses ISO date components without a timezone conversion.
+- The formatter is shared by SO and Accounting, without changing PO, Shipment or other UI fields.
+- The existing Accounting direct status update remains disabled following the 2.0.10 Blueprint safety fix.
+- Verified Node date/UI tests, PHP syntax and publisher tests via Cloud Build `ff0baaea-08af-4415-9f03-deedf36d840d`. The existing Cloud Run publisher deployed JS and index in separate successful executions `front-app-publisher-knhcs` and `front-app-publisher-t8tdc`.
+- Live WPX index and JS match GitHub; index reports `Version 2.1` and loads the script with `?v=2.1`. Public backend health returned Zoho HTTP 200. No CRM records were modified.
