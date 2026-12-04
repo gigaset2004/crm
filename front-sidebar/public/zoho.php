@@ -65,7 +65,7 @@ function requestZoho(string $url, ?array $form = null, ?string $token = null, st
     if (!is_array($data)) throw new RuntimeException('response');
     if ($status >= 400 || isset($data['error'])) {
         $code = (string)($data['error'] ?? $data['code'] ?? '');
-        $allowed = ['invalid_client','invalid_client_secret','invalid_code','invalid_redirect_uri','OAUTH_SCOPE_MISMATCH','NO_PERMISSION','INVALID_TOKEN'];
+        $allowed = ['invalid_client','invalid_client_secret','invalid_code','invalid_redirect_uri','OAUTH_SCOPE_MISMATCH','NO_PERMISSION','INVALID_TOKEN','invalid_grant'];
         throw new RuntimeException(in_array($code, $allowed, true) ? $code : ($status === 401 ? 'reauthorize' : 'zoho_http_' . $status));
     }
     return $data;
@@ -257,7 +257,12 @@ try {
     $ticket = cleanTicket(preg_replace('/^Bearer\s+/i', '', $header));
     $sessionPath = fileKey('session', $ticket); $session = readPrivate($sessionPath);
     if (($session['expires'] ?? 0) < time()) respond(['error'=>'Please connect to Zoho to view records.'], 401);
-    if ($action === 'status') respond(['connected'=>true]);
+    if ($action === 'status') {
+        // Do not claim a live connection when only the local ticket exists.
+        freshSession($session,$sessionPath,$config);
+        requestZoho($session['api_domain'].'/crm/v8/users?'.http_build_query(['type'=>'CurrentUser']),null,$session['access_token']);
+        respond(['connected'=>true]);
+    }
     if ($action === 'participants') {
         try {respond(frontParticipants((string)($_GET['conversation_id']??''),($_GET['refresh']??'')==='1'));}
         catch(Throwable $error){respond(['error'=>'Could not load all Front conversation participants. Please refresh or check Front API access.'],502);}
@@ -623,6 +628,7 @@ respond(['ok'=>true,'id'=>(string)($entry['details']['id']??''),'module'=>$input
         'invalid_code'=>'The Zoho authorization code expired. Connect again.',
         'invalid_redirect_uri'=>'The Zoho Redirect URI does not match the app settings.',
         'missing_refresh_token'=>'Zoho did not return a refresh token. Connect again.',
+        'invalid_grant'=>'Zoho authorization expired or was revoked. Reconnect Zoho.',
         'unexpected_api_domain'=>'Zoho returned an unexpected API region.',
         'storage'=>'The server could not save the Zoho connection.',
         'network'=>'The server could not connect to Zoho.',
@@ -630,7 +636,7 @@ respond(['ok'=>true,'id'=>(string)($entry['details']['id']??''),'module'=>$input
         'NO_PERMISSION'=>'Your Zoho user does not have permission for this module.',
     ];
     $safe = array_key_exists($code, $messages) || in_array($code,['reauthorize','INVALID_TOKEN','missing_access_token','response','too_many'],true) || preg_match('/^zoho_http_[0-9]{3}$/D',$code);
-    $expired = in_array($code,['reauthorize','INVALID_TOKEN'],true);
+    $expired = in_array($code,['reauthorize','INVALID_TOKEN','invalid_grant'],true);
     if ($action === 'callback') {
         try { writePrivate($storage.'/last-oauth-error.php',['diagnostic'=>$safe ? $code : 'internal_error','time'=>time()]); } catch (Throwable $ignored) {}
     }
