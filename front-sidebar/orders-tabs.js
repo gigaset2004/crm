@@ -125,10 +125,8 @@
     const soLink = /^\d{10,25}$/.test(String(item.sales_order_id||''))
       ? 'https://crm.zoho.com/crm/minmaxdeals/tab/SalesOrders/' + encodeURIComponent(item.sales_order_id) : '';
     const status = String(item.status || '');
-    const action = item.can_mark_pending && status !== 'Pending'
-      ? '<div class="crm-so-accounting-actions"><button type="button" class="crm-accounting-pending" data-accounting-pending="' +
-        escapeHtml(item.id) + '">Pending Payment</button><span class="crm-accounting-action-error edit-error" role="alert"></span></div>'
-      : '';
+    // No direct Accounting status action: it can remove the record from Blueprint.
+    const action = '';
     return '<article class="card crm-order-card crm-accounting-card" data-order-id="' + escapeHtml(item.id) +
       '" data-order-module="Accounting">' +
       '<div class="crm-order-card-title crm-so-title-row"><a class="crm-so-title" href="' + escapeHtml(link) + '">' +
@@ -309,33 +307,6 @@
     selected = button.dataset.crmTab;render();
   });
   ordersPane.addEventListener('click', async event => {
-    const accountingButton = event.target.closest('[data-accounting-pending]');
-    if (accountingButton) {
-      const card = accountingButton.closest('[data-order-id]');
-      const accounting = card ? findOrder(card) : null;
-      if (!accounting || accounting.module !== 'Accounting' || String(accounting.id)!==accountingButton.dataset.accountingPending) return;
-      const originalStatus = String(accounting.status || '');
-      if (originalStatus === 'Pending' || !accounting.can_mark_pending) return;
-      const errorEl = accountingButton.parentElement.querySelector('.crm-accounting-action-error');
-      const atConversation = conversation;
-      accountingButton.disabled = true;
-      accountingButton.textContent = 'Updating…';
-      if (errorEl) errorEl.textContent = '';
-      try {
-        const updated = await api('accounting_status_update',
-          {so_id:accounting.sales_order_id,accounting_id:accounting.id},
-          {expected_status:originalStatus,target_status:'Pending'});
-        if (conversation !== atConversation) return;
-        accounting.status = updated.status;
-        await loadOrders(true);
-      } catch (error) {
-        if (conversation !== atConversation) return;
-        if (errorEl) errorEl.textContent = error.message;
-        accountingButton.textContent = 'Pending Payment';
-        accountingButton.disabled = false;
-      }
-      return;
-    }
     const cancel = event.target.closest('[data-blueprint-cancel]');
     if (cancel) {
       const panel = cancel.closest('.crm-blueprint');
