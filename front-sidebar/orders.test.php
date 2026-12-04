@@ -52,4 +52,13 @@ check(frontBlueprintUiMode($plain,null)['mode']==='crm','missing settings fail c
 check(frontBlueprintUiMode($typed,['during_inputs'=>[['type'=>'field','field'=>['api_name'=>'Other_Field']]]])['mode']==='crm','unmapped input fail closed');
 check(frontBlueprintUiMode($plain,$info)['messages'][0]==='Please confirm the shipment.','info message is displayed');
 check(frontBlueprintUiMode($typed,['during_inputs'=>[['type'=>'field','field'=>['api_name'=>'Leading_time'],'validation_filter'=>['criteria'=>[]]]]])['mode']==='crm','complex validation routed to Zoho');
-echo "Order helper tests: 20 passed\n";
+$soSummary=frontOrderSummary('Sales_Orders',[
+  'id'=>'4888374000135010048','Subject'=>'SO-261203VDG-EOS','Status'=>'Requested',
+  'Accounting_status'=>'Deposit invoice sent','Logistics_Status'=>null,
+  'Owner'=>['name'=>'Kristina Stetsenko','id'=>'4888374000030610001']
+]);
+check($soSummary['accounting_status']==='Deposit invoice sent','SO accounting status');
+check($soSummary['logistics_status']==='','SO missing logistics status');
+check($soSummary['owner']==='Kristina Stetsenko','SO owner name');
+check($soSummary['accounting_records']===[],'SO accounting list empty before linked records query');
+echo "Order helper tests: 24 passed\n";
