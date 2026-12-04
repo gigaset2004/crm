@@ -38,9 +38,10 @@ test('Shipment current status and type share one badge row', () => {
 test('SO displays ordered status rows and read-only Owner', () => {
   assert.match(ui,/if \(item\.module === 'Sales_Orders'\) return salesOrderCard\(item, link\)/);
   const block = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function recordCard'));
+  assert.ok(block.indexOf("soRow('Created'") < block.indexOf("soRow('Owner',owner)"));
+  assert.ok(block.indexOf("soRow('Owner',owner)") < block.indexOf("soRow('Status'"));
   assert.ok(block.indexOf("soRow('Status'") < block.indexOf("soRow('Accounting status'"));
   assert.ok(block.indexOf("soRow('Accounting status'") < block.indexOf("soRow('Logistics status'"));
-  assert.ok(block.indexOf("soRow('Logistics status'") < block.indexOf("soRow('Created'"));
   assert.match(block,/soRow\('Owner',owner\)/);
   assert.doesNotMatch(block,/ownerRow\(item\)/);
 });
@@ -50,9 +51,19 @@ test('SO linked Accounting records open their native named CRM records', () => {
   assert.match(ui,/crm-so-accounting-links/);
   assert.match(ui,/accounting_lookup_error/);
 });
-test('SO also shows unavailable transitions, but cannot trigger them', () => {
-  assert.match(ui,/t\.available \|\| item\.module === 'Sales_Orders'/);
-  assert.match(ui,/crm-transition-unavailable/);
-  assert.match(ui,/disabled title/);
-  assert.match(ui,/criteria_message/);
+test('Only available transitions are rendered', () => {
+  assert.match(ui,/filter\(t => t\.available\)/);
+  assert.doesNotMatch(ui,/crm-transition-unavailable/);
+});
+test('Accounting is a separate action section with exact pending value', () => {
+  assert.match(ui,/<h3 class="crm-so-section-label">Accounting<\/h3>/);
+  assert.match(ui,/data-accounting-pending/);
+  assert.match(ui,/Pending Payment/);
+  assert.match(ui,/target_status:'Pending'/);
+  assert.match(ui,/expected_status:originalStatus/);
+  assert.match(ui,/crm-so-accounting-item/);
+});
+test('Sales Order owner remains read-only in its view', () => {
+  const block = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function recordCard'));
+  assert.doesNotMatch(block,/crm-order-owner/);
 });
