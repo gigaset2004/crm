@@ -47,7 +47,7 @@ test('SO displays ordered status rows and read-only Owner', () => {
 });
 test('SO linked Accounting records open their native named CRM records', () => {
   assert.match(ui,/CustomModule19/);
-  assert.match(ui,/record\.name \|\| 'Accounting record'/);
+  assert.match(ui,/record\.name \|\| 'Accounting'/);
   assert.match(ui,/crm-so-accounting-links/);
   assert.match(ui,/accounting_lookup_error/);
 });
