@@ -137,6 +137,10 @@ function frontOrderSummary(string $module, array $row): array {
         'id'=>(string)($row['id']??''),'module'=>$module,
         'name'=>(string)($row['Subject']??$row['Name']??$row['Shipment_Name']??$row['Shipment_Number']??$row['id']??''),
         'status'=>(string)($row[$module==='Shipments'?'Shipment_Status':'Status']??''),
+        'accounting_status'=>$module==='Sales_Orders'?(string)($row['Accounting_status']??''):'',
+        'logistics_status'=>$module==='Sales_Orders'?(string)($row['Logistics_Status']??''):'',
+        'accounting_records'=>[],
+        'accounting_lookup_error'=>false,
         'type'=>(string)($row['Shipment_Type']??''),
         'created'=>(string)($row['Created_Time']??''),
         'total'=>$row['Grand_Total']??null,
@@ -277,10 +281,47 @@ try {
             $output=['sales_orders'=>[],'purchase_orders'=>[],'shipments'=>[],'errors'=>[]];
             foreach ([['Sales_Orders','sales_orders'],['Purchase_Orders','purchase_orders']] as [$module,$key]) {
                 try {
-                    $query="select id, Subject, Status, Created_Time, Grand_Total, Owner, Front_Conversation_ID from ".$module." where Front_Conversation_ID = '".$conversation."' limit 0, 100";
+                    $fields='id, Subject, Status, Created_Time, Grand_Total, Owner, Front_Conversation_ID';
+                    if ($module==='Sales_Orders') $fields.=', Accounting_status, Logistics_Status';
+                    $query="select ".$fields." from ".$module." where Front_Conversation_ID = '".$conversation."' limit 0, 100";
                     $rows=requestZoho($session['api_domain'].'/crm/v8/coql',null,$session['access_token'],'POST',['select_query'=>$query]);
                     foreach (($rows['data']??[]) as $row) if (is_array($row) && frontRecordMatches($row,$conversation)) $output[$key][]=frontOrderSummary($module,$row);
                 } catch (Throwable $e) { $output['errors'][$key]=$e->getMessage()==='OAUTH_SCOPE_MISMATCH'?'reconnect':'unavailable'; }
+            }
+            if ($output['sales_orders']) {
+                $accountingBySO=[];
+                $soIds=[];
+                foreach ($output['sales_orders'] as $so) {
+                    $soId=(string)$so['id'];
+                    if (preg_match('/^[0-9]{10,25}$/D',$soId)) {
+                        $soIds[]=$soId;
+                        $accountingBySO[$soId]=[];
+                    }
+                }
+                try {
+                    foreach (array_chunk($soIds,50) as $chunk) {
+                        if (!$chunk) continue;
+                        $in=implode(',',array_map(fn($id)=>"'".$id."'",$chunk));
+                        $query="select id, Name, Request_Status, Sales_Order from Accounting where Sales_Order in (".$in.") limit 0, 200";
+                        $items=requestZoho($session['api_domain'].'/crm/v8/coql',null,$session['access_token'],'POST',['select_query'=>$query]);
+                        foreach (($items['data']??[]) as $item) {
+                            if (!is_array($item)) continue;
+                            $soId=(string)($item['Sales_Order']['id']??'');
+                            $accountingId=(string)($item['id']??'');
+                            if (!array_key_exists($soId,$accountingBySO) || !preg_match('/^[0-9]{10,25}$/D',$accountingId)) continue;
+                            $accountingBySO[$soId][]=[
+                                'id'=>$accountingId,
+                                'name'=>(string)($item['Name']??''),
+                                'status'=>(string)($item['Request_Status']??'')
+                            ];
+                        }
+                    }
+                    foreach ($output['sales_orders'] as &$so) $so['accounting_records']=$accountingBySO[(string)$so['id']]??[];
+                    unset($so);
+                } catch (Throwable $accountingError) {
+                    foreach ($output['sales_orders'] as &$so) $so['accounting_lookup_error']=true;
+                    unset($so);
+                }
             }
             try {
                 // Front_Conversation_ID is a textarea: standard Search 'contains' is rejected by Zoho.
