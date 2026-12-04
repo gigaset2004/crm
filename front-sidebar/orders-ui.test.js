@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 
 const ui = readFileSync(new URL('./orders-tabs.js',import.meta.url),'utf8');
 const deployed = readFileSync(new URL('./public/app-2.0.1.js',import.meta.url),'utf8');
@@ -93,4 +94,12 @@ test('Sales Order Created uses shared MM/DD/YYYY helper (Accounting unchanged)',
   assert.ok(!so.includes("item.created.slice(0,10)"));
   const accounting = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
   assert.ok(accounting.includes("soRow('Created',formatCrmDateUS(item.created))"));
+});
+
+test('shared US date formatter converts ISO dates without timezone shifting', () => {
+  const helper = ui.slice(ui.indexOf('  function formatCrmDateUS'), ui.indexOf('  function accountingCard'));
+  const formatCrmDateUS = runInNewContext(helper + '\nformatCrmDateUS');
+  assert.equal(formatCrmDateUS('2026-12-04T23:59:59-08:00'),'12/04/2026');
+  assert.equal(formatCrmDateUS('2026-01-02'),'01/02/2026');
+  assert.equal(formatCrmDateUS(''),'—');
 });
