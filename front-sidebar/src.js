@@ -39,7 +39,7 @@ async function requestApi(action, extra={}, method='GET') {
   const query=new URLSearchParams({action,...(!isWrite?extra:{})});
   const result=await fetch(`zoho.php?${query}`,{method,headers:{Authorization:`Bearer ${ticket}`,...(isWrite?{'Content-Type':'application/json'}:{})},body:isWrite?JSON.stringify(extra):undefined,cache:'no-store'});
   const data=await result.json();
-  if(!result.ok){if(result.status===401)setConnection(false);if(data.diagnostic==='OAUTH_SCOPE_MISMATCH'){$('connect').hidden=false;$('connect').textContent='Reconnect Zoho';}throw new Error(data.error||'Could not load Zoho records.');}
+  if(!result.ok){if(result.status===401){setConnection(false);$('connect').textContent='Reconnect Zoho';}if(data.diagnostic==='OAUTH_SCOPE_MISMATCH'){$('connect').hidden=false;$('connect').textContent='Reconnect Zoho';}throw new Error(data.error||'Could not load Zoho records.');}
   return data;
 }
 async function checkConnection(){if(!ticket){setConnection(false);return false;}try{await api('status');setConnection(true);return true;}catch{setConnection(false);return false;}}
