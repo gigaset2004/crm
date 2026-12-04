@@ -81,8 +81,16 @@ test('Accounting hides Owner/Due date and formats Created as MM/DD/YYYY', () => 
   const block = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
   assert.ok(!block.includes("soRow('Owner'"));
   assert.ok(!block.includes("soRow('Due date'"));
-  assert.ok(block.includes("soRow('Created',accountingCreatedDate(item.created))"));
-  const dateCode = ui.slice(ui.indexOf('function accountingCreatedDate'),ui.indexOf('function accountingCard'));
+  assert.ok(block.includes("soRow('Created',formatCrmDateUS(item.created))"));
+  const dateCode = ui.slice(ui.indexOf('function formatCrmDateUS'),ui.indexOf('function accountingCard'));
   assert.ok(dateCode.includes("match(/^(\\d{4})-(\\d{2})-(\\d{2})/)"));
   assert.ok(dateCode.includes("match[2] + '/' + match[3] + '/' + match[1]"));
+});
+
+test('Sales Order Created uses shared MM/DD/YYYY helper (Accounting unchanged)', () => {
+  const so = ui.slice(ui.indexOf('function salesOrderCard'),ui.indexOf('function formatCrmDateUS'));
+  assert.ok(so.includes("soRow('Created',formatCrmDateUS(item.created))"));
+  assert.ok(!so.includes("item.created.slice(0,10)"));
+  const accounting = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
+  assert.ok(accounting.includes("soRow('Created',formatCrmDateUS(item.created))"));
 });
