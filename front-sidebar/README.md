@@ -60,3 +60,13 @@ The pre-release SHA-256 manifest confirmed exact server parity for the five pree
 - SO Blueprint shows all manual transitions in Zoho sequence. Only `criteria_matched=true` transitions are actionable; others are dimmed, disabled and explain availability on hover. For sample `SO-261203VDG-EOS`, only Cancel is currently permitted by Zoho Blueprint; the other options remain disabled.
 - SO-specific CSS does not change Information, PO or Shipment cards. Versioned script/CSS query parameters reduce stale iframe caching.
 - Node, PHP syntax, publisher unit tests passed in Cloud Build `c1de9f43-a66b-4941-abfe-af9a3b18b142`. No CRM record was modified by testing.
+
+## Version 2.0.7 — Pending Payment action (2026-12-04)
+
+- Sales Order detail rows now show Created, Customer, Total, Owner, **Status**, **Accounting status**, **Logistics status**, with the statuses immediately under Owner.
+- Unavailable/dimmed SO Blueprint transitions are hidden. Only Zoho-approved transitions remain actionable. Existing inline-vs-CRM widget routing remains unchanged.
+- Accounting is visually separated by a 2-pixel divider, heading shortened to **Accounting**, and each linked Accounting record displays its real CRM name plus its own Request_Status.
+- A **Pending Payment** button sets Accounting.`Request_Status` to the verified Zoho picklist value `Pending`. This field is not under an active Accounting Blueprint, so a normal Zoho Update Records API call with `trigger:['workflow']` is used. Six active Accounting workflows were inspected, including Sales Order invoicing, Front Sales tag sync, and payment-delay calculations. Their actual completion is not claimed without an authenticated live acceptance test.
+- The new API handler validates the Front Conversation ID against the Sales Order, validates the Accounting.Sales_Order lookup, verifies the current status to avoid stale updates, blocks overriding an existing Paid/Partially Paid/Deposit Paid status or nonzero Amount_Paid, requests Zoho validation rules and workflow triggers, and reads back the saved Request_Status. It performs **no CRM change until the user clicks**.
+- The existing SO Owner remains read-only and the server now rejects attempts to edit SO Owner from the sidebar. PO and Shipment owner editing is unchanged.
+- Build `060d0ff9-c245-4415-a5c8-3201051a6f60` pinned to GitHub commit `ade8957c909f5b6f9eaad1a5239c3fb63bf49f44` passed all Node/PHP/publisher tests. Deployment uses the existing Cloud Run publisher in two stages, assets then backend/index. No live CRM record has been changed during testing.
