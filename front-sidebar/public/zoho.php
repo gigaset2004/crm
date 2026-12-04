@@ -371,49 +371,10 @@ try {
             respond(['accounting'=>$result]);
         }
         if ($action==='accounting_status_update') {
-            // Only a deliberately narrow payment-pending action is supported.
-            // Accounting is a CRM picklist, not a Blueprint-managed record.
-            if (($_SERVER['REQUEST_METHOD']??'')!=='POST') respond(['error'=>'POST required.'],405);
-            $input=json_decode((string)file_get_contents('php://input'),true);
-            if (!is_array($input)) respond(['error'=>'Invalid Accounting request.'],400);
-            $soId=(string)($_GET['so_id']??'');
-            $accountingId=(string)($_GET['accounting_id']??'');
-            $expected=(string)($input['expected_status']??'');
-            $target=(string)($input['target_status']??'');
-            if (!preg_match('/^[0-9]{10,25}$/D',$soId) || !preg_match('/^[0-9]{10,25}$/D',$accountingId) ||
-                $expected==='' || strlen($expected)>120 || $target!=='Pending')
-                respond(['error'=>'Unsupported Accounting status request.'],400);
-            $soUrl=$session['api_domain'].'/crm/v8/Sales_Orders/'.$soId;
-            $soResponse=requestZoho($soUrl,null,$session['access_token']);
-            $so=$soResponse['data'][0]??null;
-            if (!is_array($so) || !frontRecordMatches($so,$conversation))
-                respond(['error'=>'Sales Order does not belong to this Front conversation.'],403);
-            $accountingUrl=$session['api_domain'].'/crm/v8/Accounting/'.$accountingId;
-            $accountingResponse=requestZoho($accountingUrl,null,$session['access_token']);
-            $accounting=$accountingResponse['data'][0]??null;
-            if (!is_array($accounting) || (string)($accounting['Sales_Order']['id']??'')!==$soId)
-                respond(['error'=>'Accounting record is not linked to this Sales Order.'],403);
-            $current=(string)($accounting['Request_Status']??'');
-            if ($current!==$expected) respond(['error'=>'Accounting status changed in CRM. Refresh the panel.'],409);
-            if (!frontCanMarkAccountingPending($accounting))
-                respond(['error'=>'Payment recorded. Update status in Accounting CRM instead.'],409);
-            if ($current===$target) respond(['ok'=>true,'status'=>$current,'no_change'=>true]);
-            $headers=[];
-            $modified=(string)($accounting['Modified_Time']??'');
-            if ($modified!=='') $headers[]='If-Unmodified-Since: '.$modified;
-            // An explicit workflow trigger executes configured Accounting workflow
-            // rules, including Sales Order invoicing, Front tag sync, and delay logic.
-            $update=requestZoho($accountingUrl,null,$session['access_token'],'PUT',[
-                'data'=>[['id'=>$accountingId,'Request_Status'=>$target]],
-                'trigger'=>['workflow'],
-                'apply_feature_execution'=>[['name'=>'criteria_validation_rule']]
-            ],$headers);
-            if (($update['data'][0]['status']??'')!=='success')
-                respond(['error'=>'Zoho did not confirm the Accounting update.'],502);
-            $verified=requestZoho($accountingUrl,null,$session['access_token']);
-            $saved=(string)($verified['data'][0]['Request_Status']??'');
-            if ($saved!==$target) respond(['error'=>'Zoho update returned success but Accounting status differs. Refresh the panel.'],409);
-            respond(['ok'=>true,'status'=>$saved,'workflow_requested'=>true]);
+            // Safety lock: normal record updates to Accounting.Request_Status can
+            // eject a record from its Zoho Blueprint. Use only a supported
+            // Blueprint transition, not the general Update Records endpoint.
+            respond(['error'=>'Accounting status updates are disabled until a Blueprint-safe transition is implemented. Open this Accounting record in Zoho CRM.'],409);
         }
         $module=frontOrderModule((string)($_GET['module']??''));
         $id=(string)($_GET['id']??'');

@@ -85,3 +85,11 @@ The pre-release SHA-256 manifest confirmed exact server parity for the five pree
 - Accounting Created is rendered as MM/DD/YYYY (e.g. 2026-12-03 -> 12/03/2026) without converting a timezone-sensitive timestamp into a Date object. Invalid/missing input shows a dash.
 - SO, PO, Shipment, Accounting status, and Pending Payment workflow handling remain unchanged.
 - Node tests and publisher tests passed in Cloud Build `47c07b4b-083d-4381-b8e9-cf2b28d573c1`. Deployed only `app-2.0.1.js`, followed by `index.html` (2.0.9 cache-busting). Executions `front-app-publisher-tdscz`, `front-app-publisher-4xwm8` completed successfully. Live files were compared against GitHub and `zoho.php?action=health` returned Zoho HTTP 200. No CRM records were modified.
+
+## Version 2.0.10 — Safety lock for Accounting Blueprint (2026-12-04)
+
+- **Critical incident:** The previous Pending Payment action updated `Accounting.Request_Status` directly with Zoho Update Records. The impacted Accounting record `4888374000134958161` now has `Request_Status=Pending` but the Blueprint endpoint returns `RECORD_NOT_IN_PROCESS`, confirming it was removed from the active process.
+- Investigation found active `Accounting - SO` Blueprint `4888374000133800022`, controlled by `Request_Status`. Entry criterion is `Deposit invoice sent` or `Invoice sent`; Pending is a later state reached through configured `Pending` transition. Ordinary field updates bypass that process.
+- The `accounting_status_update` server endpoint now unconditionally rejects changes with HTTP 409 and no record update call. The misleading Pending Payment button and action handler have been removed from the sidebar.
+- The affected record has **not** been modified during remediation. Restoration of its Blueprint membership needs separate review of entry and transition side-effects; do not reset its status via another ordinary API update. Safe future implementation must retrieve and execute Zoho's *actual* record Blueprint transition when the record is in process, and fail closed otherwise.
+- Tests passed (Node, PHP syntax, publisher); existing Cloud Run publisher deployed updated JS, PHP, and index. Public page verified Version 2.0.10, JavaScript matched GitHub, health returned Zoho HTTP 200. No other order or customer records modified.
