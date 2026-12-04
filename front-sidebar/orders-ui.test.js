@@ -21,7 +21,7 @@ test('Blueprint uses inline forms for safe fields and CRM links for widgets', ()
   assert.match(ui,/transition\.mode === 'inline'/);
   assert.match(ui,/data-blueprint-submit/);
   assert.match(ui,/blueprint_transition/);
-  assert.match(ui,/__minmaxOpenCrmUrl\(link\.href\)/);
+  assert.match(ui,/__minmaxOpenCrmUrl\(url\.href\)/);
   assert.match(ui,/crm\.zoho\.com\/crm\/minmaxdeals\/tab\//);
   assert.match(ui,/data-blueprint-cancel/);
 });
