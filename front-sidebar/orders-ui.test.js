@@ -60,14 +60,14 @@ test('Only available transitions are rendered', () => {
   assert.match(ui,/filter\(t => t\.available\)/);
   assert.doesNotMatch(ui,/crm-transition-unavailable/);
 });
-test('Accounting status is a read-only label with a separate Pending Payment action', () => {
+test('Accounting status is read-only and cannot bypass Zoho Blueprint', () => {
   const card = ui.slice(ui.indexOf('function accountingCard'),ui.indexOf('function recordCard'));
   assert.match(card,/soRow\('Status',status,true\)/);
   assert.doesNotMatch(card,/ownerRow\(item\)/);
-  assert.match(card,/data-accounting-pending/);
-  assert.match(card,/Pending Payment/);
-  assert.match(ui,/target_status:'Pending'/);
-  assert.match(ui,/expected_status:originalStatus/);
+  assert.doesNotMatch(card,/data-accounting-pending/);
+  assert.doesNotMatch(card,/Pending Payment/);
+  assert.doesNotMatch(ui,/accounting_status_update/);
+  assert.doesNotMatch(ui,/target_status:'Pending'/);
 });
 test('Zoho links for SO, PO, Shipment, Accounting and Blueprint use the same Front openUrl as Supplier', () => {
   assert.match(ui,/__minmaxOpenCrmUrl\(url.href\)/);
@@ -88,4 +88,15 @@ test('Accounting hides Owner/Due date and formats Created as MM/DD/YYYY', () => 
   const dateCode = ui.slice(ui.indexOf('function accountingCreatedDate'),ui.indexOf('function accountingCard'));
   assert.ok(dateCode.includes("match(/^(\\d{4})-(\\d{2})-(\\d{2})/)"));
   assert.ok(dateCode.includes("match[2] + '/' + match[3] + '/' + match[1]"));
+});
+
+test('Backend rejects the legacy direct status-update endpoint', () => {
+  const php = readFileSync(new URL('./public/zoho.php',import.meta.url),'utf8');
+  const begin = php.indexOf("if ($action==='accounting_status_update')");
+  const end = php.indexOf("$module=frontOrderModule", begin);
+  assert.ok(begin > 0 && end > begin);
+  const handler = php.slice(begin,end);
+  assert.match(handler,/disabled/);
+  assert.match(handler,/409/);
+  assert.doesNotMatch(handler,/Request_Status|trigger|requestZoho/);
 });
