@@ -57,3 +57,23 @@
 .crm-blueprint-note{font-size:10px;color:#657180;line-height:1.5;margin:7px 0}
 .crm-order-actions button.crm-transition-button{display:inline-flex;align-items:center;justify-content:center;line-height:1.35;white-space:normal}
 .crm-blueprint .crm-transition.create-form select,.crm-blueprint .crm-transition.create-form input,.crm-blueprint .crm-transition.create-form textarea{width:100%;box-sizing:border-box}
+
+/* 2.0.6: Sales Order details, consistently left-aligned. PO/Shipments unchanged. */
+.crm-sales-order-card .crm-so-title-row{display:block;margin-bottom:12px}
+.crm-sales-order-card .crm-so-title{display:block;font-size:14px;font-weight:650;line-height:1.4;color:#385cc4;text-decoration:none;overflow-wrap:anywhere}
+.crm-sales-order-card .crm-so-title:hover{text-decoration:underline}
+.crm-sales-order-card .crm-so-detail-list{display:flex;flex-direction:column;gap:8px;margin:0 0 11px}
+.crm-sales-order-card .crm-so-row{display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:8px;align-items:start;justify-content:start;margin:0;text-align:left;line-height:1.45;overflow-wrap:anywhere}
+.crm-sales-order-card .crm-so-label{font-size:10px;color:#8b94a3}
+.crm-sales-order-card .crm-so-value{min-width:0;font-size:11px;color:#26303f;text-align:left;overflow-wrap:anywhere}
+.crm-sales-order-card .crm-so-status{display:inline-block;max-width:100%;font-size:9px;font-weight:500;line-height:1.45;color:#5d687b;background:#f1f3f6;border-radius:4px;padding:2px 6px;white-space:normal}
+.crm-sales-order-card .crm-so-accounting{border-top:1px solid #e7ebf1;margin:12px 0 0;padding:11px 0 2px}
+.crm-sales-order-card .crm-so-section-label{display:block;font-size:10px;font-weight:600;color:#798597;margin-bottom:6px}
+.crm-sales-order-card .crm-so-accounting-links{display:flex;flex-direction:column;gap:6px}
+.crm-sales-order-card .crm-so-accounting-links a{display:block;overflow-wrap:anywhere;font-size:11px;color:#385cc4;text-decoration:none;line-height:1.5}
+.crm-sales-order-card .crm-so-accounting-links a:hover{text-decoration:underline}
+.crm-sales-order-card .crm-so-accounting-error{font-size:10px;color:#b13b36}
+.crm-sales-order-card .crm-transition-unavailable{opacity:.35;filter:saturate(.5);cursor:not-allowed}
+.crm-sales-order-card .crm-transition-unavailable:hover{filter:saturate(.5)}
+.crm-sales-order-card .crm-so-transition-hint{display:block;width:100%;font-size:9px;line-height:1.45;color:#8b94a3;margin-top:3px}
+@media (max-width:350px){.crm-sales-order-card .crm-so-row{grid-template-columns:97px minmax(0,1fr);column-gap:7px}}
